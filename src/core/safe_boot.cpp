@@ -28,8 +28,9 @@
 #include <WebServer.h>
 #include <Preferences.h>
 #include <nvs_flash.h>
-#include <Update.h>
 #include "ota_helper.h"
+#include "device_secrets.h"
+#include "web_auth.h"
 #include "esp_partition.h"
 #include "esp_ota_ops.h"
 
@@ -103,6 +104,7 @@ void SafeBoot::startRecoveryMode() {
     WiFi.setSleep(false);
     WiFi.disconnect(true, true);
     delay(100);
+    DeviceSecrets::ensure();          // RF is on now -> true-random generation if this is the first boot
 
     // Attempt one STA connection for up to 8 s (blinking the LED). Returns true on success.
     auto tryStation = [](const char *ssid, const char *pass, const char *label) -> bool {
@@ -143,21 +145,20 @@ void SafeBoot::startRecoveryMode() {
     if (tryStation(storedStaSsid.c_str(), storedStaPass.c_str(), "NVS")) {
         staConnected = true; safeBootInApMode = false; activeSafeSsid = storedStaSsid;
     }
-    // Stage 2: STA using the hardcoded default credentials (SAFEBOOT_STA_FALLBACK_*).
-    if (!staConnected && tryStation(SAFEBOOT_STA_FALLBACK_SSID, SAFEBOOT_STA_FALLBACK_PASS, "default")) {
-        staConnected = true; safeBootInApMode = false; activeSafeSsid = String(SAFEBOOT_STA_FALLBACK_SSID);
-    }
-    // Stage 3: WPA2 rescue Access Point.
+    // (There is deliberately no hardcoded STA fallback network: anyone could host that SSID/password
+    //  and the recovery firmware would join them.)
+    // Stage 2: WPA2 rescue Access Point, secured with the per-device password.
     if (!staConnected) {
         safeBootInApMode = true;
         activeSafeSsid   = String(SAFEBOOT_AP_SSID);
-        Serial.printf("[SAFEBOOT] Stage 3: Launching rescue AP '%s' (WPA2, pass '%s') at 192.168.4.1\n",
-                      activeSafeSsid.c_str(), SAFEBOOT_AP_PASS);
+        Serial.printf("[SAFEBOOT] Stage 2: Launching rescue AP '%s' (WPA2, device password) at 192.168.4.1\n",
+                      activeSafeSsid.c_str());
         WiFi.disconnect(true, true);
         delay(100);
         WiFi.mode(WIFI_AP);
         WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
-        WiFi.softAP(activeSafeSsid.c_str(), SAFEBOOT_AP_PASS);
+        const char *rescuePass = DeviceSecrets::devicePassword();
+        WiFi.softAP(activeSafeSsid.c_str(), (strlen(rescuePass) >= 8) ? rescuePass : NULL);
         WiFi.setSleep(false);
     }
 
@@ -168,6 +169,10 @@ void SafeBoot::startRecoveryMode() {
     Serial.printf("[SAFEBOOT] ESP32 HD Recovery Portal Active at http://%s/\n", portalIp.c_str());
     Serial.println("==============================================================");
 
+    // Auth: the portal page itself is public; every action needs a login (same admin password as the main app).
+    safeServer.collectHeaders(WebAuth::AUTH_HEADER_KEYS, WebAuth::AUTH_HEADER_KEY_COUNT);
+    WebAuth::registerRoutes(safeServer);
+
     safeServer.on("/", HTTP_GET, []() {
         Serial.println("[SAFEBOOT] GET / -> Serving SAFEBOOT_HTML recovery portal");
         safeServer.sendHeader("Content-Encoding", "gzip");
@@ -175,7 +180,7 @@ void SafeBoot::startRecoveryMode() {
         safeServer.send_P(200, "text/html", (PGM_P)SAFEBOOT_HTML_GZ, SAFEBOOT_HTML_GZ_LEN);
     });
 
-    safeServer.on("/api/safeboot/info", HTTP_GET, []() {
+    safeServer.on("/api/safeboot/info", HTTP_GET, WebAuth::guard(safeServer, []() {
         String clientIpAddress = SafeBoot::isApMode() ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
         int signalStrengthRssi  = SafeBoot::isApMode() ? 0 : (int)WiFi.RSSI();
 
@@ -210,24 +215,17 @@ void SafeBoot::startRecoveryMode() {
             SAFEBOOT_BUILD_NUM_STR
         );
         safeServer.send(200, "application/json", jsonResponseBuffer);
-    });
+    }));
 
     auto handleFactoryReset = []() {
         Serial.println("[SAFEBOOT] Factory Resetting HD NVS settings and erasing flash partition...");
-        Preferences preferences;
-        if (preferences.begin("hd_cfg", false)) {
-            preferences.clear();
-            preferences.end();
-        }
-        nvs_flash_deinit();
-        nvs_flash_erase();
-        nvs_flash_init();
+        DeviceSecrets::factoryResetNvsKeepDevicePassword();   // keeps the device password (board stays reachable)
         safeServer.send(200, "application/json", "{\"ok\":true}");
         delay(350);
         ESP.restart();
     };
-    safeServer.on("/api/safeboot/factory_reset", HTTP_POST, handleFactoryReset);
-    safeServer.on("/reset", HTTP_POST, handleFactoryReset);
+    safeServer.on("/api/safeboot/factory_reset", HTTP_POST, WebAuth::guard(safeServer, handleFactoryReset));
+    safeServer.on("/reset", HTTP_POST, WebAuth::guard(safeServer, handleFactoryReset));
 
     auto handleNormalReboot = []() {
         // Point the bootloader back at the main app (ota_0) and restart. Only succeeds if ota_0 holds a valid
@@ -243,13 +241,13 @@ void SafeBoot::startRecoveryMode() {
                                             : "{\"ok\":false,\"error\":\"no valid app in ota_0 - upload firmware first\"}");
         if (setResult == ESP_OK) { delay(250); ESP.restart(); }
     };
-    safeServer.on("/api/safeboot/reboot", HTTP_POST, handleNormalReboot);
-    safeServer.on("/reboot", HTTP_POST, handleNormalReboot);
+    safeServer.on("/api/safeboot/reboot", HTTP_POST, WebAuth::guard(safeServer, handleNormalReboot));
+    safeServer.on("/reboot", HTTP_POST, WebAuth::guard(safeServer, handleNormalReboot));
 
     safeServer.on(
         "/update",
         HTTP_POST,
-        []() {
+        WebAuth::guard(safeServer, []() {
             bool ok = OtaHelper::respond(safeServer);
             if (ok) {
                 // Clear the safe-boot request flag so the freshly flashed app boots NORMALLY instead of coming
@@ -265,8 +263,8 @@ void SafeBoot::startRecoveryMode() {
             } else {
                 Serial.println("[SAFEBOOT] OTA upload failed - staying in safe boot (see error above).");
             }
-        },
-        []() { OtaHelper::feed(safeServer.upload(), "SAFEBOOT-OTA"); }
+        }),
+        WebAuth::guardUpload(safeServer, []() { OtaHelper::feed(safeServer.upload(), "SAFEBOOT-OTA"); })
     );
 
     safeServer.begin();

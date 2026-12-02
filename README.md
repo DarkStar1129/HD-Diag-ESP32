@@ -25,6 +25,7 @@ Factory and aftermarket HD scan tools are expensive, licensed, and closed. ESP32
 | **BCM security** | Read/write the Anti-theft PIN and assign Key FOBs (1 or 2), with the real seed/key security-access handshake |
 | **Guided ABS bleed** | A real, step-by-step hydraulic brake-bleed procedure (front & rear circuits) — live pump/solenoid commands, live brake-pressure feedback, and automatic pump-cycle detection |
 | **OTA updates** | Flash new firmware from the browser after the first USB flash — no cables, no disassembly |
+| **Access control** | WPA2 Wi-Fi with a per-device password, login-protected web UI and recovery portal |
 
 ## Screenshots
 
@@ -98,9 +99,23 @@ pio run -e flash_full -t fullflash --upload-port COM5           # Windows, if au
 
 ### Using it
 
-1. Power the board up — it starts a Wi-Fi access point (`ESP-32-HD` by default).
-2. Connect your phone/laptop to it and open `http://192.168.4.1` (or whatever address your client gets).
-3. Tap **Search** (or **Display All**) to find modules on the bus, pick one, and start diagnosing.
+1. Power the board up with the USB serial console open (`pio device monitor`, 921600 baud). On every boot it prints the **device password**:
+   ```
+   [SEC] Device password : xxxxxxxxxxxx
+   ```
+   This random password is generated on the very first boot and is unique to your board. Write it down.
+2. The board starts a WPA2 Wi-Fi access point (`ESP-32-HD` by default) secured with that password. Connect your phone/laptop to it and open `http://192.168.4.1` (or whatever address your client gets).
+3. Log in to the web UI with the same device password. You can set your own AP password and admin password under **Settings**.
+4. Tap **Search** (or **Display All**) to find modules on the bus, pick one, and start diagnosing.
+
+### Access control
+
+Every action in the web UI (and in the safe-boot recovery portal) requires a login, because this device can drive actuators, pair key FOBs and flash firmware.
+
+- **Device password**: generated once per board, stored in NVS, printed on the serial console at every boot. It is the default Wi-Fi AP password, the safe-boot rescue AP password and the default admin password. A settings **factory reset keeps it**; only a full chip erase (`pio run -e flash_full -t fullflash`) generates a new one.
+- **Admin password**: optional, set in Settings. A factory reset clears it (back to the device password).
+- Sessions are kept in RAM (a reboot logs you out); 5 wrong passwords lock the login for 30 seconds.
+- The safe-boot updater only accepts ESP32-HD main-app images (it checks for a marker string in the `.bin`), so the safe-boot image or another project's firmware is rejected.
 
 ## Project status
 

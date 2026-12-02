@@ -8,6 +8,95 @@
  * ============================================================================
  */
 
+// ----------------------------------------------------------------------------
+// Login + session token (see src/core/web_auth.h). Every same-origin request
+// carries the token in the X-Auth-Token header; a 401 opens the login dialog
+// and the request is retried once the user has logged in. The password is the
+// device password printed on the USB serial console at boot, unless an admin
+// password was set in Settings.
+// NOTE: the same block is duplicated in web_src/safeboot.html - keep both in sync.
+// ----------------------------------------------------------------------------
+const hdAuth = {
+  token: (() => { try { return sessionStorage.getItem('hdAuthToken') || ''; } catch (e) { return ''; } })(),
+  pending: null,
+  onLogin: [],
+  setToken(t) {
+    this.token = t || '';
+    try { if (t) sessionStorage.setItem('hdAuthToken', t); else sessionStorage.removeItem('hdAuthToken'); } catch (e) {}
+  },
+  // Resolves once the user has logged in (one dialog shared by every request that got a 401).
+  login() {
+    if (!this.pending) {
+      this.pending = new Promise(resolve => hdShowLoginDialog(resolve)).then(() => {
+        this.pending = null;
+        this.onLogin.forEach(fn => { try { fn(); } catch (e) {} });
+      });
+    }
+    return this.pending;
+  }
+};
+const hdNativeFetch = window.fetch.bind(window);
+window.fetch = async function (input, init) {
+  const url = typeof input === 'string' ? input : ((input && input.url) || '');
+  const sameOrigin = url.startsWith('/') && !url.startsWith('//');
+  if (!sameOrigin || url.startsWith('/api/login')) return hdNativeFetch(input, init);
+  const opts = Object.assign({}, init || {});
+  const noPrompt = !!opts.hdNoAuthPrompt;   // caller handles 401 itself
+  delete opts.hdNoAuthPrompt;
+  let sentToken = '';
+  const send = () => {
+    const headers = new Headers(opts.headers || {});
+    sentToken = hdAuth.token;
+    if (sentToken) headers.set('X-Auth-Token', sentToken);
+    return hdNativeFetch(input, Object.assign({}, opts, { headers }));
+  };
+  const resp = await send();
+  if (resp.status !== 401 || noPrompt) return resp;
+  if (hdAuth.token === sentToken) hdAuth.setToken('');   // don't drop a token from a login that happened meanwhile
+  await hdAuth.login();
+  return send();
+};
+function hdShowLoginDialog(onSuccess) {
+  let ov = document.getElementById('hd-login-overlay');
+  if (ov) ov.remove();
+  ov = document.createElement('div');
+  ov.id = 'hd-login-overlay';
+  ov.setAttribute('style', 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;' +
+    'padding:16px;background:rgba(8,10,14,0.94);color:#e8edf2;font-family:inherit');
+  ov.innerHTML =
+    '<form id="hd-login-form" style="width:100%;max-width:340px;display:flex;flex-direction:column;gap:12px;' +
+      'background:#151a21;border:1px solid rgba(255,255,255,0.12);border-radius:12px;padding:22px">' +
+      '<div style="font-weight:700;font-size:18px">ESP32-HD login</div>' +
+      '<div style="opacity:0.8;font-size:13px;line-height:1.45">Enter the admin password. By default this is the ' +
+        'device password printed on the USB serial console at every boot (the same as the Wi-Fi AP password).</div>' +
+      '<input id="hd-login-pass" type="password" autocomplete="current-password" required ' +
+        'style="padding:10px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:#0d1117;color:#e8edf2;font-size:15px">' +
+      '<div id="hd-login-err" style="color:#ff6b6b;font-size:13px;min-height:1em"></div>' +
+      '<button type="submit" style="padding:10px;border:0;border-radius:8px;background:#ff8a00;color:#111;font-weight:700;font-size:15px;cursor:pointer">Log in</button>' +
+    '</form>';
+  document.body.appendChild(ov);
+  const pass = document.getElementById('hd-login-pass');
+  const err = document.getElementById('hd-login-err');
+  pass.focus();
+  document.getElementById('hd-login-form').onsubmit = (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    hdNativeFetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'password=' + encodeURIComponent(pass.value)
+    })
+      .then(r => r.json().catch(() => ({})).then(j => ({ status: r.status, j })))
+      .then(({ status, j }) => {
+        if (j && j.ok && j.token) { hdAuth.setToken(j.token); ov.remove(); onSuccess(); return; }
+        err.textContent = status === 429 ? 'Too many attempts - wait 30 seconds and try again.' : 'Wrong password.';
+        pass.select();
+      })
+      .catch(() => { err.textContent = 'Device not reachable - check the Wi-Fi connection.'; });
+  };
+}
+hdAuth.onLogin.push(() => { if (typeof initTelemetryWebSocket === 'function') initTelemetryWebSocket(); });
+
 // Firmware identity: injected from src/config.h at build time, refreshed at runtime from /api/status.
 let fwVersion = '@@FW_VERSION@@';
 let fwBuild = '@@FW_BUILD@@';
@@ -2693,7 +2782,8 @@ function initTelemetryWebSocket() {
 
   try {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${proto}//${window.location.host}/ws`;
+    if (!hdAuth.token) return;   // connected again by hdAuth.onLogin once logged in
+    const wsUrl = `${proto}//${window.location.host}/ws?t=${encodeURIComponent(hdAuth.token)}`;
     telemetryWs = new WebSocket(wsUrl);
 
     telemetryWs.onopen = () => {
@@ -4852,7 +4942,14 @@ function handleSaveSettings(e) {
   const nodeName = (document.getElementById('cfg-device-name') || {}).value || 'ESP32 HD';
   const wifiMode = (document.getElementById('cfg-wifi-mode') || {}).value || 'STA';
   const staSsid = (document.getElementById('cfg-sta-ssid') || {}).value || 'ESP32-HD';
-  const staPass = (document.getElementById('cfg-sta-pass') || {}).value || '1122334455';
+  // Password fields are write-only (the server never sends them back): blank means "keep the current one".
+  const staPass = (document.getElementById('cfg-sta-pass') || {}).value || '';
+  const apPass = (document.getElementById('cfg-ap-pass') || {}).value || '';
+  const apPassUseDefault = !!(document.getElementById('cfg-ap-pass-default') || {}).checked;
+  const adminPass = (document.getElementById('cfg-admin-pass') || {}).value || '';
+  for (const [label, v] of [['AP password', apPass], ['Admin password', adminPass]]) {
+    if (v && (v.length < 8 || v.length > 63)) { alert(label + ' must be 8-63 characters.'); return false; }
+  }
   const apSsid = (document.getElementById('cfg-ap-ssid') || {}).value || 'ESP-32-HD';
   const bitrate = (document.getElementById('cfg-can-bitrate') || {}).value || '500000';
   const canChip = (document.getElementById('cfg-can-chip') || {}).value || 'tja1043';
@@ -4862,7 +4959,11 @@ function handleSaveSettings(e) {
   const tjaEnPin = (document.getElementById('cfg-tja-en-pin') || {}).value;
   const tjaErrPin = (document.getElementById('cfg-tja-err-pin') || {}).value;
 
-  let body = `node_name=${encodeURIComponent(nodeName)}&wifi_mode=${encodeURIComponent(wifiMode)}&wifi_ssid=${encodeURIComponent(staSsid)}&wifi_pass=${encodeURIComponent(staPass)}&ap_ssid=${encodeURIComponent(apSsid)}&can_bitrate=${encodeURIComponent(bitrate)}&can_chip=${encodeURIComponent(canChip)}`;
+  let body = `node_name=${encodeURIComponent(nodeName)}&wifi_mode=${encodeURIComponent(wifiMode)}&wifi_ssid=${encodeURIComponent(staSsid)}&ap_ssid=${encodeURIComponent(apSsid)}&can_bitrate=${encodeURIComponent(bitrate)}&can_chip=${encodeURIComponent(canChip)}`;
+  if (staPass) body += `&wifi_pass=${encodeURIComponent(staPass)}`;
+  if (apPassUseDefault) body += '&ap_pass=';              // empty = WPA2 with the device password
+  else if (apPass) body += `&ap_pass=${encodeURIComponent(apPass)}`;
+  if (adminPass) body += `&admin_pass=${encodeURIComponent(adminPass)}`;
   if (canTxPin !== '' && canTxPin !== undefined) body += `&can_tx_pin=${encodeURIComponent(canTxPin)}`;
   if (canRxPin !== '' && canRxPin !== undefined) body += `&can_rx_pin=${encodeURIComponent(canRxPin)}`;
   if (tjaStbPin !== '' && tjaStbPin !== undefined) body += `&tja_stb_pin=${encodeURIComponent(tjaStbPin)}`;
@@ -5026,6 +5127,7 @@ function runFirmwareHandoff(file) {
   function pollUpdater() {
     ui.stage('Waiting for the updater…');
     ui.sub('Safe Boot is starting (this takes ~10–20 s).');
+    // A 401 here opens the login dialog (the updater has its own sessions) and is retried after login.
     fetch('/api/safeboot/info', { cache: 'no-store' })
       .then(r => { if (r && r.ok) { uploadToUpdater(); } else { throw 0; } })
       .catch(() => {
@@ -5048,6 +5150,7 @@ function runFirmwareHandoff(file) {
     const xhr = new XMLHttpRequest();
     let uploadComplete = false;
     xhr.open('POST', '/update', true);
+    if (hdAuth.token) xhr.setRequestHeader('X-Auth-Token', hdAuth.token);
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) ui.bar(Math.round((e.loaded / e.total) * 100)); };
     xhr.upload.onload = () => {
       uploadComplete = true; ui.bar(100);
@@ -5055,6 +5158,7 @@ function runFirmwareHandoff(file) {
     };
     xhr.onload = () => {
       if (xhr.status === 200) { afterUpload(); return; }
+      if (xhr.status === 401) { hdAuth.setToken(''); hdAuth.login().then(uploadToUpdater); return; }
       let reason = '';
       try { reason = (JSON.parse(xhr.responseText) || {}).error || ''; } catch (e) {}
       // 413 (or a non-JSON body) almost always means a reverse proxy in front of the device
@@ -5085,8 +5189,9 @@ function runFirmwareHandoff(file) {
     let tries = 0;
     setTimeout(waitForApp, 6000);
     function waitForApp() {
-      fetch('/api/status', { cache: 'no-store' })
-        .then(r => { if (r && r.ok) { location.reload(); } else { throw 0; } })
+      // 401 also means the app is back (sessions do not survive a reboot) - reload and log in there.
+      fetch('/api/status', { cache: 'no-store', hdNoAuthPrompt: true })
+        .then(r => { if (r && (r.ok || r.status === 401)) { location.reload(); } else { throw 0; } })
         .catch(() => { if (++tries >= 50) { location.reload(); } else { setTimeout(waitForApp, 1500); } });
     }
   }

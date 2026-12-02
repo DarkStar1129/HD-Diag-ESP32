@@ -433,19 +433,28 @@
               <label>Default Wi-Fi Mode</label>
               <select id="cfg-wifi-mode" class="input-dark">
                 <option value="STA" selected>Station mode (default)</option>
-                <option value="AP">Access point (open fallback)</option>
+                <option value="AP">Access point (WPA2)</option>
               </select>
             </div>
             <div class="field-item">
               <label>Station (STA) SSID &amp; Password</label>
               <div class="input-duo">
                 <input type="text" id="cfg-sta-ssid" class="input-dark flex-1" value="ESP32-HD" placeholder="STA SSID">
-                <input type="text" id="cfg-sta-pass" class="input-dark flex-1" value="1122334455" autocomplete="off" placeholder="STA Password">
+                <input type="password" id="cfg-sta-pass" class="input-dark flex-1" value="" autocomplete="new-password" placeholder="STA password (blank = unchanged)">
               </div>
             </div>
             <div class="field-item">
               <label>Fallback Access Point (AP) Name</label>
-              <input type="text" id="cfg-ap-ssid" class="input-dark" value="ESP-32-HD" placeholder="Open AP Name">
+              <input type="text" id="cfg-ap-ssid" class="input-dark" value="ESP-32-HD" placeholder="AP Name">
+            </div>
+            <div class="field-item">
+              <label>Fallback AP Password</label>
+              <input type="password" id="cfg-ap-pass" class="input-dark" value="" autocomplete="new-password" placeholder="blank = unchanged">
+              <label class="toggle-row"><input type="checkbox" id="cfg-ap-pass-default"> <span>Use the device password (printed on the serial console)</span></label>
+            </div>
+            <div class="field-item">
+              <label>Web UI Admin Password</label>
+              <input type="password" id="cfg-admin-pass" class="input-dark" value="" autocomplete="new-password" placeholder="blank = unchanged (min. 8 characters)">
             </div>
             <div class="field-item">
               <label>CAN Bitrate</label>

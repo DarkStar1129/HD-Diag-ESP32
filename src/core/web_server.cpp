@@ -65,10 +65,15 @@
 #include <WebServer.h>
 #include <Preferences.h>
 #include <nvs_flash.h>
-#include <Update.h>
-#include "ota_helper.h"
+#include "web_auth.h"
+#include "device_secrets.h"
 
 static WebServer server(80);
+
+// Registers an /api/* route that requires a logged-in session (see web_auth.h).
+static void onApi(const char *uri, HTTPMethod method, WebServer::THandlerFunction handler) {
+    server.on(uri, method, WebAuth::guard(server, handler));
+}
 
 // Escapes a C string for safe embedding in a JSON string literal.
 static void jsonEscapeInto(char *destinationBuffer, size_t destinationCapacity, const char *sourceText) {
@@ -1150,13 +1155,18 @@ static uint8_t bcmHexToBytes(const char *hex, uint8_t *out, uint8_t maxBytes) {
 // /api/lhc/special/* handlers below just delegate to it.
 
 void MainWebServer::init() {
-    const char *headerKeys[] = {"Upgrade", "Connection", "Sec-WebSocket-Key", "If-None-Match"};
-    server.collectHeaders(headerKeys, 4);
+    const char *headerKeys[] = {"Upgrade", "Connection", "Sec-WebSocket-Key", "If-None-Match",
+                                WebAuth::AUTH_HEADER_KEYS[0], WebAuth::AUTH_HEADER_KEYS[1], WebAuth::AUTH_HEADER_KEYS[2]};
+    server.collectHeaders(headerKeys, sizeof(headerKeys) / sizeof(headerKeys[0]));
+    WebAuth::registerRoutes(server);   // /api/login, /api/logout (public)
 
     // ------------------------------------------------------------------------
     // 0. GET /ws - RFC 6455 WebSocket Upgrade Endpoint for Live Telemetry
     // ------------------------------------------------------------------------
     server.on("/ws", HTTP_GET, []() {
+        // Browsers cannot set headers on a WebSocket upgrade: the session token comes as ?t=<token>.
+        // The Origin check inside isAuthorized() also blocks cross-site WebSocket hijacking.
+        if (!WebAuth::require(server, true)) return;
         if (!server.hasHeader("Sec-WebSocket-Key")) {
             server.send(400, "text/plain", "WebSocket Upgrade Required");
             return;
@@ -1240,7 +1250,7 @@ void MainWebServer::init() {
     // ------------------------------------------------------------------------
     // 2. GET /api/status - Device & HD Diagnostic Session Telemetry
     // ------------------------------------------------------------------------
-    server.on("/api/status", HTTP_GET, []() {
+    onApi("/api/status", HTTP_GET, []() {
         SystemMetrics snap;
         if (xSemaphoreTake(metricsMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
             snap = metrics;
@@ -1360,8 +1370,8 @@ void MainWebServer::init() {
         server.send(200, "application/json", json);
     };
 
-    server.on("/api/module/select", HTTP_POST, handleModuleSelect);
-    server.on("/api/uds/module/select", HTTP_POST, handleModuleSelect);
+    onApi("/api/module/select", HTTP_POST, handleModuleSelect);
+    onApi("/api/uds/module/select", HTTP_POST, handleModuleSelect);
 
     // ------------------------------------------------------------------------
     // 4. POST /api/module/exit (and /api/uds/module/exit) - Exit Module
@@ -1396,8 +1406,8 @@ void MainWebServer::init() {
         server.send(200, "application/json", "{\"ok\":true,\"tester_present\":false}");
     };
 
-    server.on("/api/module/exit", HTTP_POST, handleModuleExit);
-    server.on("/api/uds/module/exit", HTTP_POST, handleModuleExit);
+    onApi("/api/module/exit", HTTP_POST, handleModuleExit);
+    onApi("/api/uds/module/exit", HTTP_POST, handleModuleExit);
 
     // ------------------------------------------------------------------------
     // 5. POST /api/uds/read_did - Single Synchronous DID Query (with auto-retry)
@@ -1492,7 +1502,7 @@ void MainWebServer::init() {
         );
         server.send(200, "application/json", json);
     };
-    server.on("/api/uds/read_did", HTTP_POST, handleReadSingleDid);
+    onApi("/api/uds/read_did", HTTP_POST, handleReadSingleDid);
     // ------------------------------------------------------------------------
     // Read ECU Information (database driven, see ecu_info.h)
     //     POST /api/ecu/info/plan?id=0x7E2          -> item list chosen from the module identification string
@@ -1507,30 +1517,30 @@ void MainWebServer::init() {
         }
         return moduleId;
     };
-    server.on("/api/ecu/info/plan", HTTP_POST, [ecuInfoModuleId]() {
+    onApi("/api/ecu/info/plan", HTTP_POST, [ecuInfoModuleId]() {
         char *responseBuffer = g_apiBufMed;
         MainWebServer::setLiveStream0200(false);
         EcuInfo::plan(ecuInfoModuleId(), responseBuffer, sizeof(g_apiBufMed));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecu/vin", HTTP_POST, [ecuInfoModuleId]() {
+    onApi("/api/ecu/vin", HTTP_POST, [ecuInfoModuleId]() {
         char *responseBuffer = g_apiBufSmall;
         EcuInfo::vinJson(ecuInfoModuleId(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecu/info/item", HTTP_POST, [ecuInfoModuleId]() {
+    onApi("/api/ecu/info/item", HTTP_POST, [ecuInfoModuleId]() {
         char *responseBuffer = g_apiBufSmall;
         int itemIndex = server.hasArg("i") ? server.arg("i").toInt() : 0;
         EcuInfo::item(ecuInfoModuleId(), (uint8_t)(itemIndex < 0 ? 0 : itemIndex), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
 
-    server.on("/api/uds/read_did", HTTP_GET, handleReadSingleDid);
+    onApi("/api/uds/read_did", HTTP_GET, handleReadSingleDid);
 
     // ------------------------------------------------------------------------
     // 5.2 POST /api/uds/ecu_info - Sequential DID Query: 0xF1EF, 0xF1EA, 0xF1ED, 0xF1EE
     // ------------------------------------------------------------------------
-    server.on("/api/uds/ecu_info", HTTP_POST, []() {
+    onApi("/api/uds/ecu_info", HTTP_POST, []() {
         uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : 0x7E0;
         if (server.hasArg("id")) {
             String moduleIdArgText = server.arg("id");
@@ -1596,7 +1606,7 @@ void MainWebServer::init() {
     // ------------------------------------------------------------------------
     // 5.5 POST /api/uds/search_modules - Broadcast TesterPresent (0x7DF) Scan
     // ------------------------------------------------------------------------
-    server.on("/api/uds/search_modules", HTTP_POST, []() {
+    onApi("/api/uds/search_modules", HTTP_POST, []() {
         Serial.println("[WEB] POST /api/uds/search_modules -> Initiating 4000 ms CAN broadcast scan (0x7DF)");
         uint32_t detectedModuleIds[16] = {0};
         uint8_t count = 0;
@@ -1656,7 +1666,7 @@ void MainWebServer::init() {
     // 5.6 POST /api/uds/scan_all_dtc - Single-Button Broadcast Discovery + DTC Scan
     //     Detects all responding HD ECUs (0x7DF) and reads DTC count (0x19) for each
     // ------------------------------------------------------------------------
-    server.on("/api/uds/scan_all_dtc", HTTP_POST, []() {
+    onApi("/api/uds/scan_all_dtc", HTTP_POST, []() {
         Serial.println("[WEB] POST /api/uds/scan_all_dtc -> Detecting responding modules (0x7DF) and scanning DTCs (0x19)...");
         UdsHandler::setDiagnosticSequenceActive(true);
 
@@ -1725,7 +1735,7 @@ void MainWebServer::init() {
     // ------------------------------------------------------------------------
     // 6. POST /api/uds/read_dtc - Read Diagnostic Trouble Codes (Service 0x19)
     // ------------------------------------------------------------------------
-    server.on("/api/uds/read_dtc", HTTP_POST, []() {
+    onApi("/api/uds/read_dtc", HTTP_POST, []() {
         uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : 0x7E0;
         if (server.hasArg("id")) {
             String moduleIdArgText = server.arg("id");
@@ -1773,7 +1783,7 @@ void MainWebServer::init() {
     // ------------------------------------------------------------------------
     // 7. POST /api/uds/clear_dtc - Clear Diagnostic Trouble Codes (Service 0x14)
     // ------------------------------------------------------------------------
-    server.on("/api/uds/clear_dtc", HTTP_POST, []() {
+    onApi("/api/uds/clear_dtc", HTTP_POST, []() {
         uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : 0x7E0;
         if (server.hasArg("id")) {
             String moduleIdArgText = server.arg("id");
@@ -1955,10 +1965,10 @@ void MainWebServer::init() {
         );
         server.send(200, "application/json", errJson);
     };
-    server.on("/api/uds/inputs", HTTP_POST, handleReadModuleInputs);
-    server.on("/api/uds/inputs", HTTP_GET, handleReadModuleInputs);
+    onApi("/api/uds/inputs", HTTP_POST, handleReadModuleInputs);
+    onApi("/api/uds/inputs", HTTP_GET, handleReadModuleInputs);
 
-    server.on("/api/uds/inputs/stream", HTTP_POST, []() {
+    onApi("/api/uds/inputs/stream", HTTP_POST, []() {
         bool enable = true;
         if (server.hasArg("enable")) {
             String e = server.arg("enable");
@@ -1968,7 +1978,7 @@ void MainWebServer::init() {
         server.send(200, "application/json", enable ? "{\"ok\":true,\"streaming\":true}" : "{\"ok\":true,\"streaming\":false}");
     });
 
-    server.on("/api/uds/outputs", HTTP_POST, []() {
+    onApi("/api/uds/outputs", HTTP_POST, []() {
         uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : HD_ECU_ECM;
         if (server.hasArg("id")) {
             String moduleIdArgText = server.arg("id");
@@ -2038,7 +2048,7 @@ void MainWebServer::init() {
         server.send(200, "application/json", respJson);
     });
 
-    server.on("/api/uds/outputs/cleanup", HTTP_POST, []() {
+    onApi("/api/uds/outputs/cleanup", HTTP_POST, []() {
         uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : HD_ECU_ECM;
         if (server.hasArg("module") && server.arg("module").equalsIgnoreCase("abs")) {
             target_id = HD_ECU_ABS;
@@ -2077,7 +2087,7 @@ void MainWebServer::init() {
     //     POST /api/ecm/outputs/exit          -> return control of everything + default session
     //     POST /api/ecm/outputs/profile       -> set=<n> (manual) or set=auto
     // ------------------------------------------------------------------------
-    server.on("/api/ecm/outputs", HTTP_GET, []() {
+    onApi("/api/ecm/outputs", HTTP_GET, []() {
         char *responseBuffer = g_apiBufMed;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[96];
@@ -2086,7 +2096,7 @@ void MainWebServer::init() {
         if (len == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/outputs/cmd", HTTP_POST, []() {
+    onApi("/api/ecm/outputs/cmd", HTTP_POST, []() {
         String key = server.arg("key"), op = server.arg("op");
         int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
         bool neutral = server.hasArg("neutral") && server.arg("neutral") == "1";
@@ -2096,17 +2106,17 @@ void MainWebServer::init() {
         snprintf(out, sizeof(out), "{\"ok\":%s,\"msg\":\"%s\"}", succeeded ? "true" : "false", statusMessage);
         server.send(200, "application/json", out);
     });
-    server.on("/api/ecm/outputs/status", HTTP_GET, []() {
+    onApi("/api/ecm/outputs/status", HTTP_GET, []() {
         char *responseBuffer = g_apiBufSmall;
         if (EcmOutputs::statusJson(responseBuffer, sizeof(g_apiBufSmall)) == 0) { server.send(500, "application/json", "{\"ok\":false}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/outputs/exit", HTTP_POST, []() {
+    onApi("/api/ecm/outputs/exit", HTTP_POST, []() {
         if (server.hasArg("keep")) EcmOutputs::returnAll("manual return");
         else EcmOutputs::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
-    server.on("/api/ecm/outputs/profile", HTTP_POST, []() {
+    onApi("/api/ecm/outputs/profile", HTTP_POST, []() {
         String set = server.arg("set");
         bool succeeded = (set == "auto") ? EcmOutputs::setProfile(-1) : EcmOutputs::setProfile(set.toInt());
         char *responseBuffer = g_apiBufMed;
@@ -2121,7 +2131,7 @@ void MainWebServer::init() {
     //     POST /api/bcm/outputs/exit     -> return control of everything + default session (keep=1: stay on the page)
     //     POST /api/bcm/outputs/profile  -> set=<n> (manual) or set=auto
     // ------------------------------------------------------------------------
-    server.on("/api/bcm/outputs", HTTP_GET, []() {
+    onApi("/api/bcm/outputs", HTTP_GET, []() {
         char *responseBuffer = g_apiBufMed;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[96];
@@ -2129,7 +2139,7 @@ void MainWebServer::init() {
         if (BcmOutputs::catalogJson(responseBuffer, sizeof(g_apiBufMed)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/outputs/cmd", HTTP_POST, []() {
+    onApi("/api/bcm/outputs/cmd", HTTP_POST, []() {
         String key = server.arg("key"), op = server.arg("op");
         char statusMessage[128];
         bool succeeded = BcmOutputs::command(key.c_str(), op.c_str(), statusMessage, sizeof(statusMessage));
@@ -2137,17 +2147,17 @@ void MainWebServer::init() {
         snprintf(out, sizeof(out), "{\"ok\":%s,\"msg\":\"%s\"}", succeeded ? "true" : "false", statusMessage);
         server.send(200, "application/json", out);
     });
-    server.on("/api/bcm/outputs/status", HTTP_GET, []() {
+    onApi("/api/bcm/outputs/status", HTTP_GET, []() {
         char *responseBuffer = g_apiBufSmall;
         if (BcmOutputs::statusJson(responseBuffer, sizeof(g_apiBufSmall)) == 0) { server.send(500, "application/json", "{\"ok\":false}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/outputs/exit", HTTP_POST, []() {
+    onApi("/api/bcm/outputs/exit", HTTP_POST, []() {
         if (server.hasArg("keep")) BcmOutputs::returnAll("manual return");
         else BcmOutputs::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
-    server.on("/api/bcm/outputs/profile", HTTP_POST, []() {
+    onApi("/api/bcm/outputs/profile", HTTP_POST, []() {
         String set = server.arg("set");
         bool succeeded = (set == "auto") ? BcmOutputs::setProfile(-1) : BcmOutputs::setProfile(set.toInt());
         char *responseBuffer = g_apiBufMed;
@@ -2162,7 +2172,7 @@ void MainWebServer::init() {
     //     POST /api/abs/outputs/exit     -> return control of everything + default session (keep=1: stay on the page)
     //     POST /api/abs/outputs/profile  -> set=<n> (manual) or set=auto
     // ------------------------------------------------------------------------
-    server.on("/api/abs/outputs", HTTP_GET, []() {
+    onApi("/api/abs/outputs", HTTP_GET, []() {
         char *responseBuffer = g_apiBufMed;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[96];
@@ -2170,7 +2180,7 @@ void MainWebServer::init() {
         if (AbsOutputs::catalogJson(responseBuffer, sizeof(g_apiBufMed)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/abs/outputs/cmd", HTTP_POST, []() {
+    onApi("/api/abs/outputs/cmd", HTTP_POST, []() {
         String key = server.arg("key"), op = server.arg("op");
         char statusMessage[128];
         bool succeeded = AbsOutputs::command(key.c_str(), op.c_str(), statusMessage, sizeof(statusMessage));
@@ -2178,17 +2188,17 @@ void MainWebServer::init() {
         snprintf(out, sizeof(out), "{\"ok\":%s,\"msg\":\"%s\"}", succeeded ? "true" : "false", statusMessage);
         server.send(200, "application/json", out);
     });
-    server.on("/api/abs/outputs/status", HTTP_GET, []() {
+    onApi("/api/abs/outputs/status", HTTP_GET, []() {
         char *responseBuffer = g_apiBufSmall;
         if (AbsOutputs::statusJson(responseBuffer, sizeof(g_apiBufSmall)) == 0) { server.send(500, "application/json", "{\"ok\":false}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/abs/outputs/exit", HTTP_POST, []() {
+    onApi("/api/abs/outputs/exit", HTTP_POST, []() {
         if (server.hasArg("keep")) AbsOutputs::returnAll("manual return");
         else AbsOutputs::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
-    server.on("/api/abs/outputs/profile", HTTP_POST, []() {
+    onApi("/api/abs/outputs/profile", HTTP_POST, []() {
         String set = server.arg("set");
         bool succeeded = (set == "auto") ? AbsOutputs::setProfile(-1) : AbsOutputs::setProfile(set.toInt());
         char *responseBuffer = g_apiBufMed;
@@ -2203,7 +2213,7 @@ void MainWebServer::init() {
     //     POST /api/spdo/outputs/exit     -> return control of everything + default session (keep=1: stay on the page)
     //     POST /api/spdo/outputs/profile  -> set=<n> (manual) or set=auto
     // ------------------------------------------------------------------------
-    server.on("/api/spdo/outputs", HTTP_GET, []() {
+    onApi("/api/spdo/outputs", HTTP_GET, []() {
         char *responseBuffer = g_apiBufMed;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[96];
@@ -2211,7 +2221,7 @@ void MainWebServer::init() {
         if (SpdoOutputs::catalogJson(responseBuffer, sizeof(g_apiBufMed)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/outputs/cmd", HTTP_POST, []() {
+    onApi("/api/spdo/outputs/cmd", HTTP_POST, []() {
         String key = server.arg("key"), op = server.arg("op");
         int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
         char statusMessage[128];
@@ -2220,17 +2230,17 @@ void MainWebServer::init() {
         snprintf(out, sizeof(out), "{\"ok\":%s,\"msg\":\"%s\"}", succeeded ? "true" : "false", statusMessage);
         server.send(200, "application/json", out);
     });
-    server.on("/api/spdo/outputs/status", HTTP_GET, []() {
+    onApi("/api/spdo/outputs/status", HTTP_GET, []() {
         char *responseBuffer = g_apiBufSmall;
         if (SpdoOutputs::statusJson(responseBuffer, sizeof(g_apiBufSmall)) == 0) { server.send(500, "application/json", "{\"ok\":false}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/outputs/exit", HTTP_POST, []() {
+    onApi("/api/spdo/outputs/exit", HTTP_POST, []() {
         if (server.hasArg("keep")) SpdoOutputs::returnAll("manual return");
         else SpdoOutputs::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
-    server.on("/api/spdo/outputs/profile", HTTP_POST, []() {
+    onApi("/api/spdo/outputs/profile", HTTP_POST, []() {
         String set = server.arg("set");
         bool succeeded = (set == "auto") ? SpdoOutputs::setProfile(-1) : SpdoOutputs::setProfile(set.toInt());
         char *responseBuffer = g_apiBufMed;
@@ -2248,7 +2258,7 @@ void MainWebServer::init() {
     //     POST /api/ecm/special/exit          -> default session
     //     POST /api/ecm/special/profile       -> set=<n> | auto
     // ------------------------------------------------------------------------
-    server.on("/api/ecm/special", HTTP_GET, []() {
+    onApi("/api/ecm/special", HTTP_GET, []() {
         char *responseBuffer = g_apiBufBig;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[96];
@@ -2256,33 +2266,33 @@ void MainWebServer::init() {
         if (EcmSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/special/read", HTTP_POST, []() {
+    onApi("/api/ecm/special/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         EcmSpecial::read(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/special/run", HTTP_POST, []() {
+    onApi("/api/ecm/special/run", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
         if (server.hasArg("confirm") && server.arg("confirm") == "1" && !server.hasArg("value")) value = 1;
         EcmSpecial::run(server.arg("key").c_str(), value, responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/special/restore", HTTP_POST, []() {
+    onApi("/api/ecm/special/restore", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         EcmSpecial::restore(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/special/status", HTTP_GET, []() {
+    onApi("/api/ecm/special/status", HTTP_GET, []() {
         char *responseBuffer = g_apiBufSmall;
         if (EcmSpecial::statusJson(responseBuffer, sizeof(g_apiBufSmall)) == 0) { server.send(500, "application/json", "{\"ok\":false}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/special/exit", HTTP_POST, []() {
+    onApi("/api/ecm/special/exit", HTTP_POST, []() {
         EcmSpecial::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
-    server.on("/api/ecm/special/profile", HTTP_POST, []() {
+    onApi("/api/ecm/special/profile", HTTP_POST, []() {
         String set = server.arg("set");
         bool succeeded = (set == "auto") ? EcmSpecial::setProfile(-1) : EcmSpecial::setProfile(set.toInt());
         char *responseBuffer = g_apiBufBig;
@@ -2291,22 +2301,22 @@ void MainWebServer::init() {
     });
     // Standalone actions (always offered, not calibration-scoped) - the former ecm_tps_reset / ecm_relearn /
     // vin_write_ecm guided procedures, now plain one-shot actions like every other ECM special function.
-    server.on("/api/ecm/special/tps_reset", HTTP_POST, []() {
+    onApi("/api/ecm/special/tps_reset", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         EcmSpecial::runTpsReset(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/special/relearn", HTTP_POST, []() {
+    onApi("/api/ecm/special/relearn", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         EcmSpecial::runClearAdaptations(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/special/vin/read", HTTP_POST, []() {
+    onApi("/api/ecm/special/vin/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         EcmSpecial::readVin(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/special/vin/write", HTTP_POST, []() {
+    onApi("/api/ecm/special/vin/write", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         EcmSpecial::writeVin(server.arg("vin").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
@@ -2320,7 +2330,7 @@ void MainWebServer::init() {
     //     POST /api/bcm/special/restore  -> key=<id>
     //     POST /api/bcm/special/exit     -> default session
     // ------------------------------------------------------------------------
-    server.on("/api/bcm/special", HTTP_GET, []() {
+    onApi("/api/bcm/special", HTTP_GET, []() {
         char *responseBuffer = g_apiBufBig;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[96];
@@ -2328,48 +2338,48 @@ void MainWebServer::init() {
         if (BcmSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/read", HTTP_POST, []() {
+    onApi("/api/bcm/special/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         BcmSpecial::read(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/run", HTTP_POST, []() {
+    onApi("/api/bcm/special/run", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
         BcmSpecial::run(server.arg("key").c_str(), value, server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/restore", HTTP_POST, []() {
+    onApi("/api/bcm/special/restore", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         BcmSpecial::restore(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/boost", HTTP_POST, []() {
+    onApi("/api/bcm/special/boost", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         BcmSpecial::readBoost(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/boost/apply", HTTP_POST, []() {
+    onApi("/api/bcm/special/boost/apply", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         BcmSpecial::writeBoost(server.arg("value").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/boost/restore", HTTP_POST, []() {
+    onApi("/api/bcm/special/boost/restore", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         BcmSpecial::restoreBoost(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/tpms11", HTTP_POST, []() {
+    onApi("/api/bcm/special/tpms11", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         BcmSpecial::tpmsConfigRead(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/tpms12/read", HTTP_POST, []() {
+    onApi("/api/bcm/special/tpms12/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         BcmSpecial::tpmsSensorRead(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/tpms12/write", HTTP_POST, []() {
+    onApi("/api/bcm/special/tpms12/write", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         BcmSpecial::tpmsSensorWrite(server.arg("front").c_str(), server.arg("rear").c_str(), server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
@@ -2377,7 +2387,7 @@ void MainWebServer::init() {
 
     // No /api/bcm/special/vin/{read,write} - the BCM has no VIN DID (removed 2026-10-31, see bcm_special.cpp).
 
-    server.on("/api/bcm/special/exit", HTTP_POST, []() {
+    onApi("/api/bcm/special/exit", HTTP_POST, []() {
         BcmSpecial::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
@@ -2389,7 +2399,7 @@ void MainWebServer::init() {
     //     GET  /api/abs/special          -> open the page + function list (FRONT bleed, REAR bleed)
     //     POST /api/abs/special/exit     -> default session
     // ------------------------------------------------------------------------
-    server.on("/api/abs/special", HTTP_GET, []() {
+    onApi("/api/abs/special", HTTP_GET, []() {
         char *responseBuffer = g_apiBufMed;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[160];
@@ -2397,22 +2407,22 @@ void MainWebServer::init() {
         if (AbsSpecial::catalogJson(responseBuffer, sizeof(g_apiBufMed)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/abs/special/run", HTTP_POST, []() {
+    onApi("/api/abs/special/run", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
         AbsSpecial::run(server.arg("key").c_str(), value, server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/abs/special/exit", HTTP_POST, []() {
+    onApi("/api/abs/special/exit", HTTP_POST, []() {
         AbsSpecial::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
-    server.on("/api/abs/special/vin/read", HTTP_POST, []() {
+    onApi("/api/abs/special/vin/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         AbsSpecial::readVin(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/abs/special/vin/write", HTTP_POST, []() {
+    onApi("/api/abs/special/vin/write", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         AbsSpecial::writeVin(server.arg("vin").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
@@ -2422,30 +2432,30 @@ void MainWebServer::init() {
     // ECM/ABS/BCM/SPDO/RAD). The only function here is the Cruise / Push-to-Talk grip side - exposed as a
     // single config option with two values (read / apply / restore), writing DID F1E8 on
     // BOTH hand controls (LHC 0x7E3 + RHC 0x7E5). option 0 = cruise LEFT/PTT RIGHT, option 1 = cruise RIGHT.
-    server.on("/api/lhc/special", HTTP_GET, []() {
+    onApi("/api/lhc/special", HTTP_GET, []() {
         MainWebServer::setLiveStream0200(false);
         char *responseBuffer = g_apiBufBig;
         LhcSpecial::enter(nullptr, 0);
         if (LhcSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/lhc/special/read", HTTP_POST, []() {
+    onApi("/api/lhc/special/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         LhcSpecial::read(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/lhc/special/run", HTTP_POST, []() {
+    onApi("/api/lhc/special/run", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
         LhcSpecial::run(server.arg("key").c_str(), value, server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/lhc/special/restore", HTTP_POST, []() {
+    onApi("/api/lhc/special/restore", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         LhcSpecial::restore(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/lhc/special/exit", HTTP_POST, []() {
+    onApi("/api/lhc/special/exit", HTTP_POST, []() {
         LhcSpecial::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
@@ -2459,7 +2469,7 @@ void MainWebServer::init() {
     //     POST /api/spdo/special/exit     -> default session
     //     POST /api/spdo/special/profile  -> set=<n> (manual) or set=auto
     // ------------------------------------------------------------------------
-    server.on("/api/spdo/special", HTTP_GET, []() {
+    onApi("/api/spdo/special", HTTP_GET, []() {
         char *responseBuffer = g_apiBufBig;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[96];
@@ -2467,49 +2477,49 @@ void MainWebServer::init() {
         if (SpdoSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/special/read", HTTP_POST, []() {
+    onApi("/api/spdo/special/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         SpdoSpecial::read(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/special/run", HTTP_POST, []() {
+    onApi("/api/spdo/special/run", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
         SpdoSpecial::run(server.arg("key").c_str(), value, server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/special/restore", HTTP_POST, []() {
+    onApi("/api/spdo/special/restore", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         SpdoSpecial::restore(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/special/exit", HTTP_POST, []() {
+    onApi("/api/spdo/special/exit", HTTP_POST, []() {
         SpdoSpecial::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
-    server.on("/api/spdo/special/profile", HTTP_POST, []() {
+    onApi("/api/spdo/special/profile", HTTP_POST, []() {
         String set = server.arg("set");
         bool succeeded = (set == "auto") ? SpdoSpecial::setProfile(-1) : SpdoSpecial::setProfile(set.toInt());
         char *responseBuffer = g_apiBufBig;
         if (!succeeded || SpdoSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(400, "application/json", "{\"ok\":false}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/special/vin/read", HTTP_POST, []() {
+    onApi("/api/spdo/special/vin/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         SpdoSpecial::readVin(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/special/vin/write", HTTP_POST, []() {
+    onApi("/api/spdo/special/vin/write", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         SpdoSpecial::writeVin(server.arg("vin").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/special/idblocks", HTTP_POST, []() {
+    onApi("/api/spdo/special/idblocks", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         SpdoSpecial::readIdBlocks(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/special/idblocks/write", HTTP_POST, []() {
+    onApi("/api/spdo/special/idblocks/write", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         SpdoSpecial::writeIdBlocks(server.arg("blk157").c_str(), server.arg("blk158").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
@@ -2524,7 +2534,7 @@ void MainWebServer::init() {
     //     POST /api/rad/special/exit     -> default session
     //     POST /api/rad/special/profile  -> set=<n> (manual) or set=auto
     // ------------------------------------------------------------------------
-    server.on("/api/rad/special", HTTP_GET, []() {
+    onApi("/api/rad/special", HTTP_GET, []() {
         char *responseBuffer = g_apiBufBig;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[96];
@@ -2532,39 +2542,39 @@ void MainWebServer::init() {
         if (RadSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/rad/special/read", HTTP_POST, []() {
+    onApi("/api/rad/special/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         RadSpecial::read(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/rad/special/run", HTTP_POST, []() {
+    onApi("/api/rad/special/run", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
         RadSpecial::run(server.arg("key").c_str(), value, server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/rad/special/restore", HTTP_POST, []() {
+    onApi("/api/rad/special/restore", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         RadSpecial::restore(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/rad/special/exit", HTTP_POST, []() {
+    onApi("/api/rad/special/exit", HTTP_POST, []() {
         RadSpecial::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
-    server.on("/api/rad/special/profile", HTTP_POST, []() {
+    onApi("/api/rad/special/profile", HTTP_POST, []() {
         String set = server.arg("set");
         bool succeeded = (set == "auto") ? RadSpecial::setProfile(-1) : RadSpecial::setProfile(set.toInt());
         char *responseBuffer = g_apiBufBig;
         if (!succeeded || RadSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(400, "application/json", "{\"ok\":false}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/rad/special/vin/read", HTTP_POST, []() {
+    onApi("/api/rad/special/vin/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         RadSpecial::readVin(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/rad/special/vin/write", HTTP_POST, []() {
+    onApi("/api/rad/special/vin/write", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         RadSpecial::writeVin(server.arg("vin").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
@@ -2574,14 +2584,14 @@ void MainWebServer::init() {
     // UI flags.
     //     GET  /api/flags                        -> { canlog_enabled, devtest_enabled }
     // ------------------------------------------------------------------------
-    server.on("/api/flags", HTTP_GET, []() {
+    onApi("/api/flags", HTTP_GET, []() {
         char buf[128];
         snprintf(buf, sizeof(buf), "{\"canlog_enabled\":%s,\"devtest_enabled\":%s}",
                  settings.canlog_enabled ? "true" : "false", settings.devtest_enabled ? "true" : "false");
         server.send(200, "application/json", buf);
     });
     // DTC reference lookup: GET /api/dtc/lookup?code=P0107 -> { code, desc } from the 1,685-code DTC database.
-    server.on("/api/dtc/lookup", HTTP_GET, []() {
+    onApi("/api/dtc/lookup", HTTP_GET, []() {
         String code = server.arg("code");
         code.trim(); code.toUpperCase();
         const char *desc = lookupHDDtcDescription(code.c_str());
@@ -2594,7 +2604,7 @@ void MainWebServer::init() {
     });
     // Vehicle info (read-only): odometer in km + miles (from the SPDO 0x0200 live block) and VIN (from the ECM).
     // GET /api/vehicle/info -> { ok, km, mi, vin }. No writes - odometer adjustment is intentionally not offered.
-    server.on("/api/vehicle/info", HTTP_GET, []() {
+    onApi("/api/vehicle/info", HTTP_GET, []() {
         float km = -1.0f;
         GenInputs0200 gi;
         if (UdsHandler::readGenInputs0200Synchronous(HD_ECU_SPEEDO, gi, 700) && gi.valid)
@@ -2615,7 +2625,7 @@ void MainWebServer::init() {
     // serial for each slot (2E 0178 <slot> selects the slot, 22 0170 reads its 12-byte "Serial Number Block
     // 1-6"). No Security Access and no programming - the slot-select is an unsecured write done before
     // unlocking. GET /api/bcm/fob_status -> { ok, status, fob1, fob2 } (hex).
-    server.on("/api/bcm/fob_status", HTTP_GET, []() {
+    onApi("/api/bcm/fob_status", HTTP_GET, []() {
         UdsRawResult r;
         char status[48] = "", s0[40] = "", s1[40] = "";
         bool unlocked = false, conf0 = false, conf1 = false;
@@ -2652,7 +2662,7 @@ void MainWebServer::init() {
     //   2F 31 01 08 (FOB1) / 10 (FOB2)    ACTIVATE this FOB slot (the activation bits are cumulative)
     //   22 0203                           status
     //   2E 0178 00  -> 22 0178           finalize (clear the flag again)
-    server.on("/api/bcm/fob_write", HTTP_POST, []() {
+    onApi("/api/bcm/fob_write", HTTP_POST, []() {
         String a1 = server.arg("s1"), a2 = server.arg("s2");
         uint8_t b1[12], b2[12];
         uint8_t n1 = a1.length() ? bcmHexToBytes(a1.c_str(), b1, sizeof(b1)) : 0;
@@ -2747,7 +2757,7 @@ void MainWebServer::init() {
     });
     // Read the current 5-digit anti-theft PIN from the BCM (0x7E2, DID 0141). Unlocks only if the module
     // asks for it (a 0x0000 seed means no unlock - the key is NOT sent). GET /api/bcm/pin_read -> { ok, pin }.
-    server.on("/api/bcm/pin_read", HTTP_GET, []() {
+    onApi("/api/bcm/pin_read", HTTP_GET, []() {
         UdsRawResult r; char pin[16] = ""; bool unlocked = false, conf = false;
         uint8_t ses[2] = {0x10, 0x03}; UdsHandler::rawTransaction(HD_ECU_BCM, ses, 2, r, 400);
         uint8_t idq[3] = {0x22, 0xF1, 0xEA}; UdsHandler::rawTransaction(HD_ECU_BCM, idq, 3, r, 400);
@@ -2774,31 +2784,31 @@ void MainWebServer::init() {
     //   POST /api/proc/start?id=<procId>                 -> open + advance to the first prompt
     //   POST /api/proc/step?answer=<0|1>&input=<hex/str> -> advance one operator step
     //   POST /api/proc/abort                             -> stop + return the module to default session
-    server.on("/api/proc/start", HTTP_POST, []() {
+    onApi("/api/proc/start", HTTP_POST, []() {
         char *buf = g_apiBufSmall;
         MainWebServer::setLiveStream0200(false);
         ProcRunner::start(ProcRunner::find(server.arg("id").c_str()), buf, sizeof(g_apiBufSmall));
         server.send(200, "application/json", buf);
     });
-    server.on("/api/proc/step", HTTP_POST, []() {
+    onApi("/api/proc/step", HTTP_POST, []() {
         char *buf = g_apiBufSmall;
         int answer = server.hasArg("answer") ? server.arg("answer").toInt() : 1;
         String input = server.arg("input");
         ProcRunner::step(answer, input.length() ? input.c_str() : nullptr, buf, sizeof(g_apiBufSmall));
         server.send(200, "application/json", buf);
     });
-    server.on("/api/proc/abort", HTTP_POST, []() {
+    onApi("/api/proc/abort", HTTP_POST, []() {
         char *buf = g_apiBufSmall;
         ProcRunner::abort("operator stop", buf, sizeof(g_apiBufSmall));
         server.send(200, "application/json", buf);
     });
     // Live master-cylinder pressure for the pressure gate / on-screen readout (polled while a popup waits).
-    server.on("/api/proc/live", HTTP_GET, []() {
+    onApi("/api/proc/live", HTTP_GET, []() {
         char *buf = g_apiBufSmall;
         ProcRunner::liveJson(buf, sizeof(g_apiBufSmall));
         server.send(200, "application/json", buf);
     });
-    server.on("/api/settings/canlog", HTTP_POST, []() {
+    onApi("/api/settings/canlog", HTTP_POST, []() {
         bool en = (server.arg("enabled") == "1" || server.arg("enabled") == "true");
         settings.canlog_enabled = en;
         Preferences prefs;
@@ -2812,7 +2822,7 @@ void MainWebServer::init() {
     // Developer test mode: shows "Continue (debug)" on guided-procedure brake-pressure gates (ABS bleed
     // press/release/pumpwait) so the operator can skip the live pressure check. Off by default, persisted to
     // NVS like every other UI flag here, so a factory NVS reset also clears it back to off.
-    server.on("/api/settings/devtest", HTTP_POST, []() {
+    onApi("/api/settings/devtest", HTTP_POST, []() {
         bool en = (server.arg("enabled") == "1" || server.arg("enabled") == "true");
         settings.devtest_enabled = en;
         Preferences prefs;
@@ -2823,7 +2833,7 @@ void MainWebServer::init() {
         snprintf(buf, sizeof(buf), "{\"ok\":true,\"devtest_enabled\":%s}", en ? "true" : "false");
         server.send(200, "application/json", buf);
     });
-    server.on("/api/uds/special", HTTP_POST, []() {
+    onApi("/api/uds/special", HTTP_POST, []() {
         uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : 0x7E0;
         char json[380];
         snprintf(
@@ -2840,7 +2850,7 @@ void MainWebServer::init() {
     // ------------------------------------------------------------------------
     // 9. Standard Custom UDS Execution & Direct Query
     // ------------------------------------------------------------------------
-    server.on("/api/uds", HTTP_POST, []() {
+    onApi("/api/uds", HTTP_POST, []() {
         // Numbers accept decimal or 0x-prefixed hex (strtoul base 0); all fields are range-checked.
         auto argU = [](const char *name, unsigned long def) -> unsigned long {
             if (!server.hasArg(name)) return def;
@@ -2871,7 +2881,7 @@ void MainWebServer::init() {
         server.send(200, "application/json", tx_ok ? "{\"tx_ok\":true}" : "{\"tx_ok\":false}");
     });
 
-    server.on("/api/uds/result", HTTP_GET, []() {
+    onApi("/api/uds/result", HTTP_GET, []() {
         static char s_asciiEsc[400];
         static char s_decodedEsc[400];
         static char s_resultJson[1100];
@@ -2904,7 +2914,7 @@ void MainWebServer::init() {
     // ------------------------------------------------------------------------
     // 10. Device Configuration, SafeBoot, Reboot & OTA
     // ------------------------------------------------------------------------
-    server.on("/api/config", HTTP_GET, []() {
+    onApi("/api/config", HTTP_GET, []() {
         // Passwords are never sent back to the browser (write-only fields).
         char nn[80], ws[80], as[80];
         jsonEscapeInto(nn, sizeof(nn), settings.node_name);
@@ -2939,7 +2949,7 @@ void MainWebServer::init() {
         server.send(200, "application/json", json);
     });
 
-    server.on("/api/config", HTTP_POST, []() {
+    onApi("/api/config", HTTP_POST, []() {
         Serial.println("[WEB] POST /api/config -> Validating and updating NVS configuration...");
         // ---- validate first, write only if everything is acceptable ----
         if (server.hasArg("node_name") && (server.arg("node_name").length() < 1 || server.arg("node_name").length() > 31)) {
@@ -2950,7 +2960,13 @@ void MainWebServer::init() {
         }
         if (server.hasArg("ap_pass") && server.arg("ap_pass").length() != 0 &&
             (server.arg("ap_pass").length() < 8 || server.arg("ap_pass").length() > 63)) {
-            server.send(400, "application/json", "{\"ok\":false,\"error\":\"ap_pass length 8..63 (or empty for open AP)\"}"); return;
+            server.send(400, "application/json", "{\"ok\":false,\"error\":\"ap_pass length 8..63 (or empty to use the device password)\"}"); return;
+        }
+        // Web UI admin password: optional, write-only. Empty/absent = leave unchanged.
+        const bool adminPassSubmitted = server.hasArg("admin_pass") && server.arg("admin_pass").length() != 0;
+        if (adminPassSubmitted &&
+            (server.arg("admin_pass").length() < DeviceSecrets::MIN_PASS_LEN || server.arg("admin_pass").length() > DeviceSecrets::MAX_PASS_LEN)) {
+            server.send(400, "application/json", "{\"ok\":false,\"error\":\"admin_pass length 8..63\"}"); return;
         }
         if (server.hasArg("wifi_ssid") && server.arg("wifi_ssid").length() > 32) {
             server.send(400, "application/json", "{\"ok\":false,\"error\":\"wifi_ssid too long\"}"); return;
@@ -3037,6 +3053,10 @@ void MainWebServer::init() {
         if (pinSubmitted[3]) prefs.putUChar("tja_en_pin", effectivePins[3]);
         if (pinSubmitted[4]) prefs.putUChar("tja_err_pin", effectivePins[4]);
         prefs.end();
+        if (adminPassSubmitted) {
+            DeviceSecrets::setAdminPassword(server.arg("admin_pass"));
+            WebAuth::revokeAll();
+        }
         server.send(200, "application/json", "{\"ok\":true}");
         delay(300);
         ESP.restart();
@@ -3048,8 +3068,8 @@ void MainWebServer::init() {
         delay(250);
         ESP.restart();
     };
-    server.on("/api/reboot", HTTP_POST, handleSystemReboot);
-    server.on("/api/system/reboot", HTTP_POST, handleSystemReboot);
+    onApi("/api/reboot", HTTP_POST, handleSystemReboot);
+    onApi("/api/system/reboot", HTTP_POST, handleSystemReboot);
 
     auto handleSystemSafeBoot = []() {
         Serial.println("[WEB] Safe Boot Recovery Mode requested via Web UI.");
@@ -3057,36 +3077,23 @@ void MainWebServer::init() {
         delay(200);
         SafeBoot::enableAndReboot();
     };
-    server.on("/api/safeboot", HTTP_POST, handleSystemSafeBoot);
-    server.on("/api/system/safeboot", HTTP_POST, handleSystemSafeBoot);
+    onApi("/api/safeboot", HTTP_POST, handleSystemSafeBoot);
+    onApi("/api/system/safeboot", HTTP_POST, handleSystemSafeBoot);
 
     auto handleSystemFactoryReset = []() {
         Serial.println("[WEB] Factory Reset requested via Web UI. Erasing NVS flash...");
-        Preferences prefs;
-        prefs.begin("hd_cfg", false);
-        prefs.clear();
-        prefs.end();
-        nvs_flash_deinit();
-        nvs_flash_erase();
-        nvs_flash_init();
+        // Wipes all settings (and the admin password) but keeps the per-device password, so the
+        // board is still reachable afterwards with the password printed on the serial console.
+        DeviceSecrets::factoryResetNvsKeepDevicePassword();
         server.send(200, "application/json", "{\"ok\":true}");
         delay(300);
         ESP.restart();
     };
-    server.on("/api/factory_reset", HTTP_POST, handleSystemFactoryReset);
-    server.on("/api/system/factory_reset", HTTP_POST, handleSystemFactoryReset);
+    onApi("/api/factory_reset", HTTP_POST, handleSystemFactoryReset);
+    onApi("/api/system/factory_reset", HTTP_POST, handleSystemFactoryReset);
 
-    server.on(
-        "/api/ota/upload",
-        HTTP_POST,
-        []() {
-            if (OtaHelper::respond(server)) {
-                delay(500);
-                ESP.restart();
-            }
-        },
-        []() { OtaHelper::feed(server.upload(), "OTA"); }
-    );
+    // Firmware updates are written from the safe-boot (factory) firmware only - see safe_boot.cpp /update.
+    // The main app runs from ota_0 and cannot overwrite itself, so it has no upload endpoint.
 
     if (s_stream_mutex == nullptr) s_stream_mutex = xSemaphoreCreateMutex();
     if (s_poll_task_handle == nullptr) {

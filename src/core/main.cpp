@@ -45,12 +45,18 @@
 #include "can_driver.h"
 #include "uds_handler.h"
 #include "web_server.h"
+#include "device_secrets.h"
 
 // Expand Arduino Core 1 loopTask stack from default 8 KB to 16 KB (16,384 bytes)
 // to prevent stack canary panics during concurrent HTTP + WebSocket UDS telemetry serialization
 #if defined(SET_LOOP_TASK_STACK_SIZE)
 SET_LOOP_TASK_STACK_SIZE(16384);
 #endif
+
+// Image marker checked by the safe-boot updater (ota_helper.h) before it accepts an upload into ota_0:
+// only images containing this string are treated as ESP32-HD main apps. It is referenced in setup() so
+// the linker's --gc-sections never drops it. Keep in sync with OTA_MARKER_XOR in ota_helper.h.
+extern "C" __attribute__((used)) const char ESP32HD_MAIN_APP_IMAGE_MARKER[] = "@ESP32HD-MAIN-APP-IMAGE-V1";
 
 TesterSettings    settings;
 SystemMetrics     metrics = {};
@@ -105,7 +111,7 @@ void loadSettings() {
         preferences.putString("ssid", DEFAULT_WIFI_SSID);      // "ESP32-HD"
         preferences.putString("pass", DEFAULT_WIFI_PASS);      // "1122334455"
         preferences.putString("ap_ssid", DEFAULT_AP_SSID);    // "ESP-32-HD"
-        preferences.putString("ap_pass", DEFAULT_AP_PASS);    // "" (no password)
+        preferences.putString("ap_pass", DEFAULT_AP_PASS);    // "" = use the per-device password (see device_secrets.h)
         preferences.putUInt("bitrate", DEFAULT_CAN_BITRATE);
         // Freshly-initialized NVS (truly first boot, or right after a Safe Boot full factory
         // reset which clears "nvs_init" along with everything else) gets the simplest possible
@@ -194,6 +200,11 @@ void initWiFiNetwork() {
     WiFi.disconnect(true, true);
     delay(100);
 
+    // Start the radio first: the hardware RNG is only truly random once RF is enabled, and the
+    // per-device password (generated on first boot) must come from it.
+    WiFi.mode(WIFI_STA);
+    DeviceSecrets::ensure();
+
     bool staSuccess = false;
 
     // 1. If configured for STA mode (default), attempt connection
@@ -237,14 +248,19 @@ void initWiFiNetwork() {
             IPAddress(192, 168, 4, 1),
             IPAddress(255, 255, 255, 0)
         );
-        // AP name/password come from NVS (settings). WPA2 needs >= 8 chars; shorter/empty -> open AP.
+        // AP name/password come from NVS (settings). The AP is always WPA2: a user-set password (>= 8 chars)
+        // or, if none is set, the per-device random password printed on the serial console at boot.
+        // (An open AP would let anyone in Wi-Fi range drive actuators or pair key FOBs.)
         const char *apName = (settings.ap_ssid[0] != '\0') ? settings.ap_ssid : DEFAULT_AP_SSID;
-        const bool  apSecured = (strlen(settings.ap_pass) >= 8);
-        WiFi.softAP(apName, apSecured ? settings.ap_pass : NULL);
+        const bool  userApPass = (strlen(settings.ap_pass) >= 8);
+        const char *apPass = userApPass ? settings.ap_pass : DeviceSecrets::devicePassword();
+        const bool  apSecured = (strlen(apPass) >= 8);
+        WiFi.softAP(apName, apSecured ? apPass : NULL);
         WiFi.setSleep(false);
-        Serial.printf("[WIFI] AP Active! SSID='%s' | Security=%s | Portal=http://%s/ | AP_MAC=%s\n",
+        Serial.printf("[WIFI] AP Active! SSID='%s' | Security=%s (%s) | Portal=http://%s/ | AP_MAC=%s\n",
                       apName,
-                      apSecured ? "WPA2" : "OPEN",
+                      apSecured ? "WPA2" : "OPEN - device password unavailable!",
+                      userApPass ? "user password" : "device password",
                       WiFi.softAPIP().toString().c_str(),
                       WiFi.softAPmacAddress().c_str());
     }
@@ -417,6 +433,7 @@ static bool checkPowerUpGpio4ForceSafeBoot() {
 }
 
 void setup() {
+    (void)*(volatile const char *)ESP32HD_MAIN_APP_IMAGE_MARKER;   // keep the OTA image marker linked in
     Serial.begin(LOG_BAUD);   // gAsyncLog: starts the UART + the drain task
     delay(150);
     Serial.println("\n======================================================================");

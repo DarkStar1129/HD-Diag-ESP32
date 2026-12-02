@@ -116,17 +116,16 @@ enum CanChipType {
 // ============================================================================
 // Default mode is STA mode on SSID "ESP32-HD" with password "1122334455".
 // If cannot find/connect to STA SSID, automatically enters AP mode with
-// SSID "ESP-32-HD" and NO password.
+// SSID "ESP-32-HD", secured with WPA2 using the per-device random password
+// (printed on the serial console at every boot - see device_secrets.h).
 #define DEFAULT_WIFI_MODE_AP   false
 #define DEFAULT_WIFI_SSID      "ESP32-HD"
 #define DEFAULT_WIFI_PASS      "1122334455"
 #define DEFAULT_AP_SSID        "ESP-32-HD"
-#define DEFAULT_AP_PASS        ""
+#define DEFAULT_AP_PASS        ""                   // empty = WPA2 with the per-device random password (device_secrets.h)
 #define SAFEBOOT_AP_SSID       "ESP-32-HD-SAFEBOOT"
-#define SAFEBOOT_AP_PASS       "1122334455"          // safe-boot rescue AP password (>=8 chars for WPA2)
-// Safe boot STA fallback: tried if the NVS-stored Wi-Fi credentials fail to connect, before dropping to the AP.
-#define SAFEBOOT_STA_FALLBACK_SSID "ESP32-HD"
-#define SAFEBOOT_STA_FALLBACK_PASS "1122334455"
+// The safe-boot rescue AP uses the per-device password too (no hardcoded password), and safe boot no
+// longer falls back to a hardcoded STA network: anyone could host that SSID and capture the device.
 
 // Default high-speed CAN bitrate
 #define DEFAULT_CAN_BITRATE    500000 // 500 kbps (ISO 11898-2)
