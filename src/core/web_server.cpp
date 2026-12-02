@@ -2637,9 +2637,10 @@ void MainWebServer::init() {
     //     GET  /api/flags                        -> { canlog_enabled, devtest_enabled }
     // ------------------------------------------------------------------------
     onApi("/api/flags", HTTP_GET, []() {
-        char buf[128];
-        snprintf(buf, sizeof(buf), "{\"canlog_enabled\":%s,\"devtest_enabled\":%s}",
-                 settings.canlog_enabled ? "true" : "false", settings.devtest_enabled ? "true" : "false");
+        char buf[160];
+        snprintf(buf, sizeof(buf), "{\"canlog_enabled\":%s,\"devtest_enabled\":%s,\"units_mph\":%s}",
+                 settings.canlog_enabled ? "true" : "false", settings.devtest_enabled ? "true" : "false",
+                 settings.units_mph ? "true" : "false");
         server.send(200, "application/json", buf);
     });
     // DTC reference lookup: GET /api/dtc/lookup?code=P0107 -> { code, desc } from the 1,685-code DTC database.
@@ -2858,6 +2859,18 @@ void MainWebServer::init() {
     onApi("/api/proc/live", HTTP_GET, []() {
         char *buf = g_apiBufSmall;
         ProcRunner::liveJson(buf, sizeof(g_apiBufSmall));
+        server.send(200, "application/json", buf);
+    });
+    // Display units: POST /api/settings/units?mph=1|0 -> mph + miles, or km/h + km (default). Saved to NVS.
+    onApi("/api/settings/units", HTTP_POST, []() {
+        const bool mph = (server.arg("mph") == "1" || server.arg("mph") == "true");
+        settings.units_mph = mph;
+        Preferences prefs;
+        prefs.begin("hd_cfg", false);
+        prefs.putBool("units_mph", mph);
+        prefs.end();
+        char buf[64];
+        snprintf(buf, sizeof(buf), "{\"ok\":true,\"units_mph\":%s}", mph ? "true" : "false");
         server.send(200, "application/json", buf);
     });
     onApi("/api/settings/canlog", HTTP_POST, []() {

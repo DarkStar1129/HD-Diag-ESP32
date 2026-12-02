@@ -1457,6 +1457,7 @@ struct TesterSettings {
     bool     safeboot_requested;
     bool     canlog_enabled;   // print CAN/UDS traffic ([UDS-TX]/[UDS-RX]/[ISOTP]/[UDS-SCAN]) to the serial
                                // console; default false (quiet) so the log can't flood or disturb operations
+    bool     units_mph;       // show speeds in mph and distances in miles (web UI + status messages); default km/h, km
     bool     devtest_enabled; // show "Continue (debug)" on guided-procedure brake-pressure gates (ABS bleed
                                // press/release/pumpwait), letting the operator skip the live pressure check
                                // on a bench/no-bike setup; default false (off) so the real check always applies
@@ -1477,5 +1478,9 @@ struct SystemMetrics {
 };
 
 extern TesterSettings    settings;
+
+// Speed for user-facing messages, in the unit chosen in Settings (modules always report km/h).
+inline float displaySpeed(float kmh) { return settings.units_mph ? kmh * 0.621371f : kmh; }
+inline const char *displaySpeedUnit() { return settings.units_mph ? "mph" : "km/h"; }
 extern SystemMetrics     metrics;
 extern SemaphoreHandle_t metricsMutex;

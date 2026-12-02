@@ -217,7 +217,8 @@ void loadSettings() {
     settings.tja_sleep_timeout_sec = preferences.getUInt("tja_slp_sec", DEFAULT_TJA_SLEEP_TIMEOUT_SEC);
     settings.safeboot_requested    = preferences.getBool("sb_flag", false);
     settings.canlog_enabled        = preferences.getBool("canlog_en", false);   // default OFF: no CAN/UDS serial flood
-    settings.devtest_enabled       = preferences.getBool("devtest_en", false);  // default OFF: real brake-pressure gate applies
+    settings.devtest_enabled       = preferences.getBool("devtest_en", false);
+    settings.units_mph             = preferences.getBool("units_mph", false);   // default km/h, km  // default OFF: real brake-pressure gate applies
     settings.active_module_id      = 0;
     settings.active_module_name[0] = '\0';
 

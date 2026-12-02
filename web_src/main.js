@@ -1459,7 +1459,7 @@ function isLhcActiveModule() {
   return moduleHex === '0X7E3' || moduleAcronym === 'LHC';
 }
 
-const GEN_PARAM_META = {"battery_voltage":{"label":"Battery Voltage","unit":"Volts","t":"v","dec":2},"security_state":{"label":"Security State","unit":"","t":"s","on":"Disarmed","off":"Armed"},"siren":{"label":"Siren","unit":"","t":"s","on":"on","off":"off"},"horn_switch":{"label":"Horn Switch","unit":"","t":"s","on":"on","off":"off"},"high_beam_switch":{"label":"High Beam Switch","unit":"","t":"s","on":"on","off":"off"},"clutch_switch":{"label":"Clutch Switch","unit":"","t":"s","on":"Pulled In","off":"Released"},"hazard_switch":{"label":"Hazard Switch","unit":"","t":"s","on":"on","off":"off"},"start_switch":{"label":"Start Switch","unit":"","t":"s","on":"on","off":"off"},"right_turn_switch":{"label":"Right Turn Switch","unit":"","t":"s","on":"on","off":"off"},"front_brake_switch":{"label":"Front Brake Switch","unit":"","t":"s","on":"on","off":"off"},"engine_off_switch":{"label":"Engine OFF Switch","unit":"","t":"s","on":"on","off":"off"},"engine_run_switch":{"label":"Engine RUN Switch","unit":"","t":"s","on":"on","off":"off"},"front_wheel_speed":{"label":"Front Wheel Speed","unit":"Km/h","t":"v","dec":0},"rear_wheel_speed":{"label":"Rear Wheel Speed","unit":"Km/h","t":"v","dec":0},"rear_wheel_speed_sensor_fault":{"label":"Rear Wheel Speed Sensor Fault","unit":"","t":"s","on":"Yes","off":"No"},"front_wheel_speed_sensor_fault":{"label":"Front Wheel Speed Sensor Fault","unit":"","t":"s","on":"Yes","off":"No"},"rear_brake_switch":{"label":"Rear Brake Switch","unit":"","t":"s","on":"on","off":"off"},"pump_motor_status":{"label":"Pump Motor Status","unit":"","t":"s","on":"on","off":"off"},"front_inlet_status":{"label":"Front Inlet Status","unit":"","t":"s","on":"on","off":"off"},"front_outlet_status":{"label":"Front Outlet Status","unit":"","t":"s","on":"on","off":"off"},"rear_inlet_status":{"label":"Rear Inlet Status","unit":"","t":"s","on":"on","off":"off"},"rear_outlet_status":{"label":"Rear Outlet Status","unit":"","t":"s","on":"on","off":"off"},"abs_active":{"label":"ABS Active","unit":"","t":"s","on":"Yes","off":"No"},"front_caliper_circuit_pressure":{"label":"Front Caliper Circuit Pressure","unit":"kPa","t":"v","dec":1},"front_master_cylinder_pressure":{"label":"Front Master Cylinder Pressure","unit":"kPa","t":"v","dec":1},"rear_master_cylinder_pressure":{"label":"Rear Master Cylinder Pressure","unit":"kPa","t":"v","dec":1},"rear_caliper_circuit_pressure":{"label":"Rear Caliper Circuit Pressure","unit":"kPa","t":"v","dec":1},"battery_voltage_speedometer":{"label":"Battery Voltage (Speedometer)","unit":"Volts","t":"v","dec":3},"odometer_km":{"label":"Odometer(km)","unit":"","t":"v","dec":3},"fuel_sender_volts":{"label":"Fuel Sender Volts","unit":"Volts","t":"v","dec":3},"ambient_light_sensor":{"label":"Ambient Light Sensor","unit":"Volts","t":"v","dec":2},"fuel_level_percent":{"label":"Fuel Level Percent","unit":"%","t":"v","dec":1},"trip_a_displayed":{"label":"Trip A Displayed","unit":"KM","t":"v","dec":3},"trip_b_displayed":{"label":"Trip B Displayed","unit":"KM","t":"v","dec":3},"check_engine_lamp":{"label":"Check Engine Lamp","unit":"","t":"s","on":"on","off":"off"},"battery_charge_telltale":{"label":"Battery Charge Telltale","unit":"","t":"s","on":"on","off":"off"},"6th_gear_lamp":{"label":"6th Gear Lamp","unit":"","t":"s","on":"on","off":"off"},"low_fuel_telltale":{"label":"Low Fuel Telltale","unit":"","t":"s","on":"on","off":"off"},"high_beam_indicator":{"label":"High Beam Indicator","unit":"","t":"s","on":"on","off":"off"},"oil_telltale":{"label":"Oil Telltale","unit":"","t":"s","on":"on","off":"off"},"neutral_indicator_lamp":{"label":"Neutral Indicator Lamp","unit":"","t":"s","on":"on","off":"off"},"right_turn_indicator":{"label":"Right Turn Indicator","unit":"","t":"s","on":"on","off":"off"},"left_turn_indicator":{"label":"Left Turn Indicator","unit":"","t":"s","on":"on","off":"off"},"trip_keyon_displayed":{"label":"Trip KeyOn Displayed","unit":"KM","t":"v","dec":3},"left_turn_switch_input":{"label":"Left Turn Switch Input","unit":"","t":"s","on":"on","off":"off"},"traction_control_telltale":{"label":"Traction Control Telltale","unit":"","t":"s","on":"on","off":"off"},"powertrain_warning":{"label":"Powertrain Warning","unit":"","t":"s","on":"on","off":"off"},"powertrain_fault":{"label":"Powertrain Fault","unit":"","t":"s","on":"on","off":"off"},"tpms_telltale":{"label":"TPMS Telltale","unit":"","t":"s","on":"on","off":"off"},"12v_battery_telltale":{"label":"12V Battery Telltale","unit":"","t":"s","on":"on","off":"off"},"service_telltale":{"label":"Service Telltale","unit":"","t":"s","on":"on","off":"off"},"check_engine_regulatory_mil_telltale":{"label":"Check Engine / Regulatory MIL Telltale","unit":"","t":"s","on":"on","off":"off"},"fil_telltale":{"label":"FIL Telltale","unit":"","t":"s","on":"on","off":"off"},"coolant_temp_telltale":{"label":"Coolant Temp Telltale","unit":"","t":"s","on":"on","off":"off"},"abs_telltale":{"label":"ABS Telltale","unit":"","t":"s","on":"on","off":"off"},"traction_control_fault_telltale":{"label":"Traction Control Fault Telltale","unit":"","t":"s","on":"on","off":"off"},"left_turn_telltale":{"label":"Left Turn Telltale","unit":"","t":"s","on":"on","off":"off"},"right_turn_telltale":{"label":"Right Turn Telltale","unit":"","t":"s","on":"on","off":"off"},"low_tire_pressure_telltale":{"label":"Low Tire Pressure Telltale","unit":"","t":"s","on":"on","off":"off"},"lcd_intensity_level":{"label":"LCD Intensity Level","unit":"%","t":"v","dec":1},"remaining_miles_to_marry":{"label":"Remaining Miles to Marry","unit":"","t":"v","dec":0},"telltale_intensity_level":{"label":"Telltale Intensity Level","unit":"%","t":"v","dec":1},"low_fuel_trip_meter":{"label":"Low Fuel Trip Meter","unit":"KM","t":"v","dec":3},"bluetooth_status_telltale":{"label":"Bluetooth Status Telltale","unit":"","t":"s","on":"on","off":"off"},"coolant_telltale":{"label":"Coolant Telltale","unit":"","t":"s","on":"on","off":"off"},"high_beam_telltale":{"label":"High Beam Telltale","unit":"","t":"s","on":"on","off":"off"},"neutral_telltale":{"label":"Neutral Telltale","unit":"","t":"s","on":"on","off":"off"},"oil_pressure_telltale":{"label":"Oil Pressure Telltale","unit":"","t":"s","on":"on","off":"off"},"cruise_enabled_telltale_amber":{"label":"Cruise Enabled Telltale (Amber)","unit":"","t":"s","on":"on","off":"off"},"cruise_enabled_telltale_green":{"label":"Cruise Enabled Telltale (Green)","unit":"","t":"s","on":"on","off":"off"},"rear_abs_disabled_telltale":{"label":"Rear ABS Disabled Telltale","unit":"","t":"s","on":"on","off":"off"},"park_brake_telltale":{"label":"Park Brake Telltale","unit":"","t":"s","on":"on","off":"off"},"heated_grip_telltale":{"label":"Heated Grip Telltale","unit":"","t":"s","on":"on","off":"off"},"shift_detection_telltale":{"label":"Shift Detection Telltale","unit":"","t":"s","on":"on","off":"off"},"vehicle_hold_control_telltale":{"label":"Vehicle Hold Control Telltale","unit":"","t":"s","on":"on","off":"off"},"variable_ride_height_telltale":{"label":"Variable Ride Height Telltale","unit":"","t":"s","on":"on","off":"off"},"fog_lamps_aux_light":{"label":"Fog Lamps/Aux Light","unit":"","t":"s","on":"on","off":"off"},"ride_mode_telltale":{"label":"Ride Mode Telltale","unit":"","t":"s","on":"on","off":"off"},"road_ride_mode_telltale":{"label":"Road Ride Mode Telltale","unit":"","t":"s","on":"on","off":"off"},"rain_ride_mode_telltale":{"label":"Rain Ride Mode Telltale","unit":"","t":"s","on":"on","off":"off"},"sport_ride_mode_telltale":{"label":"Sport Ride Mode Telltale","unit":"","t":"s","on":"on","off":"off"}};
+const GEN_PARAM_META = {"battery_voltage":{"label":"Battery Voltage","unit":"Volts","t":"v","dec":2},"security_state":{"label":"Security State","unit":"","t":"s","on":"Disarmed","off":"Armed"},"siren":{"label":"Siren","unit":"","t":"s","on":"on","off":"off"},"horn_switch":{"label":"Horn Switch","unit":"","t":"s","on":"on","off":"off"},"high_beam_switch":{"label":"High Beam Switch","unit":"","t":"s","on":"on","off":"off"},"clutch_switch":{"label":"Clutch Switch","unit":"","t":"s","on":"Pulled In","off":"Released"},"hazard_switch":{"label":"Hazard Switch","unit":"","t":"s","on":"on","off":"off"},"start_switch":{"label":"Start Switch","unit":"","t":"s","on":"on","off":"off"},"right_turn_switch":{"label":"Right Turn Switch","unit":"","t":"s","on":"on","off":"off"},"front_brake_switch":{"label":"Front Brake Switch","unit":"","t":"s","on":"on","off":"off"},"engine_off_switch":{"label":"Engine OFF Switch","unit":"","t":"s","on":"on","off":"off"},"engine_run_switch":{"label":"Engine RUN Switch","unit":"","t":"s","on":"on","off":"off"},"front_wheel_speed":{"label":"Front Wheel Speed","unit":"Km/h","t":"v","dec":0},"rear_wheel_speed":{"label":"Rear Wheel Speed","unit":"Km/h","t":"v","dec":0},"rear_wheel_speed_sensor_fault":{"label":"Rear Wheel Speed Sensor Fault","unit":"","t":"s","on":"Yes","off":"No"},"front_wheel_speed_sensor_fault":{"label":"Front Wheel Speed Sensor Fault","unit":"","t":"s","on":"Yes","off":"No"},"rear_brake_switch":{"label":"Rear Brake Switch","unit":"","t":"s","on":"on","off":"off"},"pump_motor_status":{"label":"Pump Motor Status","unit":"","t":"s","on":"on","off":"off"},"front_inlet_status":{"label":"Front Inlet Status","unit":"","t":"s","on":"on","off":"off"},"front_outlet_status":{"label":"Front Outlet Status","unit":"","t":"s","on":"on","off":"off"},"rear_inlet_status":{"label":"Rear Inlet Status","unit":"","t":"s","on":"on","off":"off"},"rear_outlet_status":{"label":"Rear Outlet Status","unit":"","t":"s","on":"on","off":"off"},"abs_active":{"label":"ABS Active","unit":"","t":"s","on":"Yes","off":"No"},"front_caliper_circuit_pressure":{"label":"Front Caliper Circuit Pressure","unit":"kPa","t":"v","dec":1},"front_master_cylinder_pressure":{"label":"Front Master Cylinder Pressure","unit":"kPa","t":"v","dec":1},"rear_master_cylinder_pressure":{"label":"Rear Master Cylinder Pressure","unit":"kPa","t":"v","dec":1},"rear_caliper_circuit_pressure":{"label":"Rear Caliper Circuit Pressure","unit":"kPa","t":"v","dec":1},"battery_voltage_speedometer":{"label":"Battery Voltage (Speedometer)","unit":"Volts","t":"v","dec":3},"odometer_km":{"label":"Odometer","unit":"km","t":"v","dec":3},"fuel_sender_volts":{"label":"Fuel Sender Volts","unit":"Volts","t":"v","dec":3},"ambient_light_sensor":{"label":"Ambient Light Sensor","unit":"Volts","t":"v","dec":2},"fuel_level_percent":{"label":"Fuel Level Percent","unit":"%","t":"v","dec":1},"trip_a_displayed":{"label":"Trip A Displayed","unit":"KM","t":"v","dec":3},"trip_b_displayed":{"label":"Trip B Displayed","unit":"KM","t":"v","dec":3},"check_engine_lamp":{"label":"Check Engine Lamp","unit":"","t":"s","on":"on","off":"off"},"battery_charge_telltale":{"label":"Battery Charge Telltale","unit":"","t":"s","on":"on","off":"off"},"6th_gear_lamp":{"label":"6th Gear Lamp","unit":"","t":"s","on":"on","off":"off"},"low_fuel_telltale":{"label":"Low Fuel Telltale","unit":"","t":"s","on":"on","off":"off"},"high_beam_indicator":{"label":"High Beam Indicator","unit":"","t":"s","on":"on","off":"off"},"oil_telltale":{"label":"Oil Telltale","unit":"","t":"s","on":"on","off":"off"},"neutral_indicator_lamp":{"label":"Neutral Indicator Lamp","unit":"","t":"s","on":"on","off":"off"},"right_turn_indicator":{"label":"Right Turn Indicator","unit":"","t":"s","on":"on","off":"off"},"left_turn_indicator":{"label":"Left Turn Indicator","unit":"","t":"s","on":"on","off":"off"},"trip_keyon_displayed":{"label":"Trip KeyOn Displayed","unit":"KM","t":"v","dec":3},"left_turn_switch_input":{"label":"Left Turn Switch Input","unit":"","t":"s","on":"on","off":"off"},"traction_control_telltale":{"label":"Traction Control Telltale","unit":"","t":"s","on":"on","off":"off"},"powertrain_warning":{"label":"Powertrain Warning","unit":"","t":"s","on":"on","off":"off"},"powertrain_fault":{"label":"Powertrain Fault","unit":"","t":"s","on":"on","off":"off"},"tpms_telltale":{"label":"TPMS Telltale","unit":"","t":"s","on":"on","off":"off"},"12v_battery_telltale":{"label":"12V Battery Telltale","unit":"","t":"s","on":"on","off":"off"},"service_telltale":{"label":"Service Telltale","unit":"","t":"s","on":"on","off":"off"},"check_engine_regulatory_mil_telltale":{"label":"Check Engine / Regulatory MIL Telltale","unit":"","t":"s","on":"on","off":"off"},"fil_telltale":{"label":"FIL Telltale","unit":"","t":"s","on":"on","off":"off"},"coolant_temp_telltale":{"label":"Coolant Temp Telltale","unit":"","t":"s","on":"on","off":"off"},"abs_telltale":{"label":"ABS Telltale","unit":"","t":"s","on":"on","off":"off"},"traction_control_fault_telltale":{"label":"Traction Control Fault Telltale","unit":"","t":"s","on":"on","off":"off"},"left_turn_telltale":{"label":"Left Turn Telltale","unit":"","t":"s","on":"on","off":"off"},"right_turn_telltale":{"label":"Right Turn Telltale","unit":"","t":"s","on":"on","off":"off"},"low_tire_pressure_telltale":{"label":"Low Tire Pressure Telltale","unit":"","t":"s","on":"on","off":"off"},"lcd_intensity_level":{"label":"LCD Intensity Level","unit":"%","t":"v","dec":1},"remaining_miles_to_marry":{"label":"Remaining Miles to Marry","unit":"","t":"v","dec":0},"telltale_intensity_level":{"label":"Telltale Intensity Level","unit":"%","t":"v","dec":1},"low_fuel_trip_meter":{"label":"Low Fuel Trip Meter","unit":"KM","t":"v","dec":3},"bluetooth_status_telltale":{"label":"Bluetooth Status Telltale","unit":"","t":"s","on":"on","off":"off"},"coolant_telltale":{"label":"Coolant Telltale","unit":"","t":"s","on":"on","off":"off"},"high_beam_telltale":{"label":"High Beam Telltale","unit":"","t":"s","on":"on","off":"off"},"neutral_telltale":{"label":"Neutral Telltale","unit":"","t":"s","on":"on","off":"off"},"oil_pressure_telltale":{"label":"Oil Pressure Telltale","unit":"","t":"s","on":"on","off":"off"},"cruise_enabled_telltale_amber":{"label":"Cruise Enabled Telltale (Amber)","unit":"","t":"s","on":"on","off":"off"},"cruise_enabled_telltale_green":{"label":"Cruise Enabled Telltale (Green)","unit":"","t":"s","on":"on","off":"off"},"rear_abs_disabled_telltale":{"label":"Rear ABS Disabled Telltale","unit":"","t":"s","on":"on","off":"off"},"park_brake_telltale":{"label":"Park Brake Telltale","unit":"","t":"s","on":"on","off":"off"},"heated_grip_telltale":{"label":"Heated Grip Telltale","unit":"","t":"s","on":"on","off":"off"},"shift_detection_telltale":{"label":"Shift Detection Telltale","unit":"","t":"s","on":"on","off":"off"},"vehicle_hold_control_telltale":{"label":"Vehicle Hold Control Telltale","unit":"","t":"s","on":"on","off":"off"},"variable_ride_height_telltale":{"label":"Variable Ride Height Telltale","unit":"","t":"s","on":"on","off":"off"},"fog_lamps_aux_light":{"label":"Fog Lamps/Aux Light","unit":"","t":"s","on":"on","off":"off"},"ride_mode_telltale":{"label":"Ride Mode Telltale","unit":"","t":"s","on":"on","off":"off"},"road_ride_mode_telltale":{"label":"Road Ride Mode Telltale","unit":"","t":"s","on":"on","off":"off"},"rain_ride_mode_telltale":{"label":"Rain Ride Mode Telltale","unit":"","t":"s","on":"on","off":"off"},"sport_ride_mode_telltale":{"label":"Sport Ride Mode Telltale","unit":"","t":"s","on":"on","off":"off"}};
 
 // ----------------------------------------------------------------------------
 // Generic DID 0x0200 modules: SCM, LHC, RHC, EHCU, SPEEDO (layouts chosen by the firmware from the
@@ -1634,9 +1634,37 @@ function formatDiscretePillClass(key, valStr) {
   return 'state-green';
 }
 
+// ---- Display units (Settings > Units; persisted on the device, default metric) ----
+// The modules always report km/h and km; these helpers convert for display only.
+let hdUnitsMph = false;
+const HD_KM_TO_MI = 0.621371;
+function hdSpeedUnit() { return hdUnitsMph ? 'mph' : 'km/h'; }
+function hdSpeed(kmh) { return Number(kmh || 0) * (hdUnitsMph ? HD_KM_TO_MI : 1); }
+function hdFmtSpeed(kmh, decimals = 1) { return hdSpeed(kmh).toFixed(decimals) + ' ' + hdSpeedUnit(); }
+// Converts a live-data value + unit label (km/h, Km/h, km, KM) to the chosen system; other units pass through.
+function hdConvertUnit(unit, value) {
+  const u = String(unit || '').toLowerCase();
+  if (!hdUnitsMph) return { unit, value };
+  if (u === 'km/h') return { unit: 'mph', value: value === null ? null : value * HD_KM_TO_MI };
+  if (u === 'km')   return { unit: 'mi',  value: value === null ? null : value * HD_KM_TO_MI };
+  return { unit, value };
+}
+function applyUnitsFlag(mph) {
+  hdUnitsMph = !!mph;
+  const sel = document.getElementById('cfg-units');
+  if (sel) sel.value = hdUnitsMph ? 'imperial' : 'metric';
+}
+function handleUnitsChange() {
+  const sel = document.getElementById('cfg-units');
+  const mph = sel && sel.value === 'imperial' ? '1' : '0';
+  fetch('/api/settings/units?mph=' + mph, { method: 'POST', cache: 'no-store' })
+    .then(r => r.json()).then(f => applyUnitsFlag(!!f.units_mph)).catch(() => {});
+}
+
 function buildEcmParameterValueHtml(param, rawVal) {
+  const shownUnit = hdConvertUnit(param.unit, null).unit;
   if (rawVal === undefined || rawVal === null || rawVal === '--') {
-    return `<span class="ecm-input-value val-orange">--</span>${param.unit ? `<span class="ecm-input-unit">${param.unit}</span>` : ''}`;
+    return `<span class="ecm-input-value val-orange">--</span>${shownUnit ? `<span class="ecm-input-unit">${shownUnit}</span>` : ''}`;
   }
   if (rawVal === 'N/A') {
     return `<span class="ecm-state-pill state-orange">N/A</span>`;
@@ -1647,8 +1675,9 @@ function buildEcmParameterValueHtml(param, rawVal) {
     return `<span class="ecm-state-pill ${pillClass}">${strVal}</span>`;
   }
   const numericValue = Number(rawVal);
-  const formatted = isNaN(numericValue) ? String(rawVal) : numericValue.toFixed(param.decimals !== undefined ? param.decimals : 1);
-  return `<span class="ecm-input-value">${formatted}</span>${param.unit ? `<span class="ecm-input-unit">${param.unit}</span>` : ''}`;
+  const shown = hdConvertUnit(param.unit, isNaN(numericValue) ? null : numericValue);
+  const formatted = isNaN(numericValue) ? String(rawVal) : shown.value.toFixed(param.decimals !== undefined ? param.decimals : 1);
+  return `<span class="ecm-input-value">${formatted}</span>${shown.unit ? `<span class="ecm-input-unit">${shown.unit}</span>` : ''}`;
 }
 
 function updateAbsInputs0200Dom(dataObj) {
@@ -2390,8 +2419,8 @@ function updateAbsOutputsHeaderTelemetry(volts, frontKmh, rearKmh) {
   if (speedPill) {
     speedPill.className = 'ecm-state-pill ' + (moving ? 'state-red' : 'state-green');
     speedPill.textContent = moving
-      ? `Disabled: Vehicle is Moving (${maxKmh.toFixed(1)} km/h)`
-      : `SPEED: 0.0 km/h (STATIONARY)`;
+      ? `Disabled: Vehicle is Moving (${hdFmtSpeed(maxKmh)})`
+      : `SPEED: ${hdFmtSpeed(0)} (STATIONARY)`;
   }
 
   const battPill = document.getElementById('abs-outputs-batt-pill');
@@ -2406,7 +2435,7 @@ function updateAbsOutputsHeaderTelemetry(volts, frontKmh, rearKmh) {
     speedBanner.classList.toggle('hidden', !moving);
     if (moving) {
       speedBanner.innerHTML = `
-        <span>&#9888; Disabled: Vehicle is Moving (Wheel Speed ${maxKmh.toFixed(1)} km/h &gt; 0 km/h)</span>
+        <span>&#9888; Disabled: Vehicle is Moving (Wheel Speed ${hdFmtSpeed(maxKmh)} &gt; 0)</span>
         <span class="mono">0x7E1 SAFETY LOCK</span>
       `;
     }
@@ -2594,7 +2623,7 @@ function handleActuatorWsResponse(msg) {
       actuatorState.errorTag = 'Disabled: Vehicle is Moving';
       actuatorStates[did] = actuatorState;
       updateActuatorRowUi(did, actuatorState);
-      showActuatorAlertBanner('Disabled: Vehicle is Moving (Wheel Speed > 0 km/h)', 'banner-error', isAbs);
+      showActuatorAlertBanner('Disabled: Vehicle is Moving (Wheel Speed > 0 ' + hdSpeedUnit() + ')', 'banner-error', isAbs);
       return;
     }
 
@@ -2673,7 +2702,7 @@ function triggerAbsActuatorCommand(did, opts) {
     lockState.errorTag = 'Disabled: Vehicle is Moving';
     actuatorStates[actuator.did] = lockState;
     updateActuatorRowUi(actuator.did, lockState);
-    showActuatorAlertBanner('Disabled: Vehicle is Moving (Wheel Speed > 0 km/h)', 'banner-error', true);
+    showActuatorAlertBanner('Disabled: Vehicle is Moving (Wheel Speed > 0 ' + hdSpeedUnit() + ')', 'banner-error', true);
     return;
   }
 
@@ -4750,7 +4779,10 @@ function applyDevTestFlag(enabled) {
   if (chk) chk.checked = hdDevTestEnabled;
 }
 function devTestFlagRefresh() {
-  fetch('/api/flags', { cache: 'no-store' }).then(r => r.json()).then(f => applyDevTestFlag(!!f.devtest_enabled)).catch(() => {});
+  fetch('/api/flags', { cache: 'no-store' }).then(r => r.json()).then(f => {
+    applyDevTestFlag(!!f.devtest_enabled);
+    applyUnitsFlag(!!f.units_mph);
+  }).catch(() => {});
 }
 function handleDevTestToggle() {
   const chk = document.getElementById('cfg-devtest-enabled');
@@ -4783,7 +4815,9 @@ function vehicleInfoRead() {
     .then(r => r.json())
     .then(j => {
       if (odoEl) odoEl.innerHTML = (j && j.km != null)
-        ? 'Odometer: <strong>' + Number(j.km).toLocaleString() + ' km</strong> (' + Number(j.mi).toLocaleString() + ' mi)'
+        ? (hdUnitsMph
+            ? 'Odometer: <strong>' + Number(j.mi).toLocaleString() + ' mi</strong> (' + Number(j.km).toLocaleString() + ' km)'
+            : 'Odometer: <strong>' + Number(j.km).toLocaleString() + ' km</strong> (' + Number(j.mi).toLocaleString() + ' mi)')
         : 'Odometer: <span class="spc-err">not available from speedometer (0x7F2)</span>';
       if (vinEl) vinEl.innerHTML = (j && j.vin) ? 'VIN: <strong>' + spcEsc(j.vin) + '</strong>' : 'VIN: <span class="spc-err">not read</span>';
     })

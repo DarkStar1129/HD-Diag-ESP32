@@ -2213,7 +2213,7 @@ bool UdsHandler::controlAbsActuatorOutput(uint16_t did, uint8_t state, ActuatorO
         outputResult.speed_interlock = true;
         outputResult.nrc             = 0x22;
         snprintf(outputResult.message, sizeof(outputResult.message),
-                 "Disabled: Vehicle is Moving (Wheel Speed %.1f km/h > 0 km/h).", maxWheelKmh);
+                 "Disabled: Vehicle is Moving (Wheel Speed %.1f %s > 0).", (double)displaySpeed(maxWheelKmh), displaySpeedUnit());
         Serial.printf("[UDS-ABS-0x2F] WHEEL SPEED SAFETY LOCK BLOCKED 0x%04X (%s): Speed=%.2f km/h > 0!\n",
                       did, actName, maxWheelKmh);
         return false;

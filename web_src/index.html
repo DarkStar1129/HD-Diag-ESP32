@@ -508,6 +508,18 @@
 
           <hr class="modal-divider">
 
+          <!-- Display units: km/h + km, or mph + miles -->
+          <div class="seckey-settings-section">
+            <h4 class="settings-subhead">Units</h4>
+            <select id="cfg-units" class="input-dark" onchange="handleUnitsChange()">
+              <option value="metric" selected>km/h and km</option>
+              <option value="imperial">mph and miles</option>
+            </select>
+            <p class="spc-hint">Used for speeds and distances in live data and in safety messages. The modules always report metric; this only changes what is shown. Saved to the device.</p>
+          </div>
+
+          <hr class="modal-divider">
+
           <!-- Developer test mode: adds a "Continue (debug)" button to the ABS bleed brake-pressure gates -->
           <div class="seckey-settings-section">
             <h4 class="settings-subhead">Developer test</h4>
