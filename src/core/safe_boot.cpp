@@ -68,7 +68,7 @@ void SafeBoot::startRecoveryMode() {
     Serial.println("--------------------------------------------------------------");
     Serial.printf("[SAFEBOOT] Initializing Safe Boot Recovery Mode | %s (safe boot) v%s #%s\n",
                   APP_NAME_STR, SAFEBOOT_VERSION_STR, SAFEBOOT_BUILD_NUM_STR);
-    Serial.printf("[SAFEBOOT] Author: %s | Hardware Trigger Pin: GPIO %d\n",
+    Serial.printf("[SAFEBOOT] %s | Hardware Trigger Pin: GPIO %d\n",
                   APP_COPYRIGHT_STR, (int)SAFEBOOT_BUTTON_PIN);
     Serial.println("--------------------------------------------------------------");
 
