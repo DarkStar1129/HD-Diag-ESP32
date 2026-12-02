@@ -34,6 +34,8 @@ jobs:
           [ "${GITHUB_REF_TYPE}" = "tag" ] || VERSION="dev-${GITHUB_SHA::7}"
           M=.pio/build/esp32_hd
           S=.pio/build/safeboot_hd
+          ls -la "$M" "$S"
+          find .pio/build -maxdepth 3 -name '*.bin' | sort
           # boot_app0.bin ships with the Arduino framework package (<framework>/tools/partitions/), not in the build folder.
           FRAMEWORK_DIR=$(python - <<'PY'
           from platformio.platform.factory import PlatformFactory
