@@ -1,0 +1,130 @@
+name: Release
+
+# Push a tag like v12.14 to build both firmwares, publish a GitHub Release with the .bin files, and
+# update the browser flasher on GitHub Pages. "Run workflow" (manual) only builds and checks the files.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PlatformIO and esptool
+        run: pip install --upgrade platformio esptool
+      - name: Build both firmwares
+        run: |
+          pio run -e esp32_hd
+          pio run -e safeboot_hd
+      - name: Collect release files
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME}"
+          [ "${GITHUB_REF_TYPE}" = "tag" ] || VERSION="dev-${GITHUB_SHA::7}"
+          M=.pio/build/esp32_hd
+          S=.pio/build/safeboot_hd
+          BOOT_APP0="$M/boot_app0.bin"
+          [ -f "$BOOT_APP0" ] || BOOT_APP0=$(find ~/.platformio/packages -name boot_app0.bin -path '*esp32*' | head -1)
+          [ -f "$BOOT_APP0" ] || { echo "boot_app0.bin not found"; exit 1; }
+          mkdir -p dist/flasher
+          cp "$M/bootloader.bin"  dist/bootloader.bin
+          cp "$M/partitions.bin"  dist/partitions.bin
+          cp "$BOOT_APP0"         dist/boot_app0.bin
+          cp "$S/firmware.bin"    dist/hd-diag-esp32-safeboot.bin
+          cp "$M/firmware.bin"    dist/hd-diag-esp32-app.bin
+          # One image for a blank chip (esptool write_flash 0x0 ...). It covers the settings area with
+          # erased flash, so it is for new boards only - existing boards update through safe boot.
+          python -m esptool --chip esp32 merge-bin -o dist/hd-diag-esp32-full-NEW-BOARDS-ONLY.bin \
+            --flash-mode dio --flash-size 4MB \
+            0x1000 dist/bootloader.bin 0x8000 dist/partitions.bin 0xe000 dist/boot_app0.bin \
+            0x10000 dist/hd-diag-esp32-safeboot.bin 0x140000 dist/hd-diag-esp32-app.bin
+          # Browser flasher: the page, plus a manifest that writes each part at its own offset.
+          # Parts are written individually (not the merged image) so the settings area (NVS, which
+          # holds the device password) is only erased if the user ticks "erase" in the flasher.
+          cp flasher/index.html dist/flasher/
+          cp dist/bootloader.bin dist/partitions.bin dist/boot_app0.bin \
+             dist/hd-diag-esp32-safeboot.bin dist/hd-diag-esp32-app.bin dist/flasher/
+          cat > dist/flasher/manifest.json <<JSON
+          {
+            "name": "HD-Diag-ESP32",
+            "version": "${VERSION}",
+            "new_install_prompt_erase": true,
+            "builds": [
+              {
+                "chipFamily": "ESP32",
+                "parts": [
+                  { "path": "bootloader.bin", "offset": 4096 },
+                  { "path": "partitions.bin", "offset": 32768 },
+                  { "path": "boot_app0.bin", "offset": 57344 },
+                  { "path": "hd-diag-esp32-safeboot.bin", "offset": 65536 },
+                  { "path": "hd-diag-esp32-app.bin", "offset": 1310720 }
+                ]
+              }
+            ]
+          }
+          JSON
+          python -c "import json; json.load(open('dist/flasher/manifest.json'))"
+          grep -c -a '@ESP32HD-MAIN-APP-IMAGE-V1' dist/hd-diag-esp32-app.bin
+          (cd dist && sha256sum *.bin > SHA256SUMS.txt)
+          ls -la dist dist/flasher
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: dist
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: dist
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          body: |
+            **New board:** flash it from the browser at the project's GitHub Pages flasher, or with
+            `esptool.py --chip esp32 write_flash 0x0 hd-diag-esp32-full-NEW-BOARDS-ONLY.bin`.
+
+            **Existing board:** open the web UI, use the firmware update button and choose
+            `hd-diag-esp32-app.bin` - your settings and device password are kept.
+
+            Not yet tested on a motorcycle.
+          files: |
+            dist/*.bin
+            dist/SHA256SUMS.txt
+
+  pages:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: dist
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/flasher
+      - id: deploy
+        uses: actions/deploy-pages@v4
