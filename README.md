@@ -45,7 +45,7 @@ The screenshots were taken from the original ESP32-HD firmware with the header u
 ## Hardware
 
 - **MCU**: ESP32 (dual-core Xtensa LX6 @ 240 MHz), 4 MB flash
-- **CAN PHY interface**: a regular CAN transceiver (e.g. TJA1050/MCP2551-class, 3.3 V/5 V) on the ESP32's built-in TWAI/CAN controller. **TJA1043** (or compatible) is supported as a **2nd PHY option**, adding standby/enable/fault-monitoring control on top of plain TX/RX.
+- **CAN PHY interface**: a regular CAN transceiver (SN65HVD230 recommended; TJA1050/MCP2551 work with a level divider) on the ESP32's built-in TWAI/CAN controller. **TJA1043** (or compatible) is supported as a **2nd PHY option**, adding standby/enable/fault-monitoring control on top of plain TX/RX.
 - **Bus**: 500 kbps High-Speed CAN (ISO 11898-2), tapped at the bike's diagnostic connector
 
 Note: the STB/EN/ERR_N pins below are **optional** — only needed if you use the TJA1043 (2nd PHY option). A plain transceiver only needs the TX/RX pins.
@@ -65,13 +65,63 @@ Note: the STB/EN/ERR_N pins below are **optional** — only needed if you use th
 
 All of the GPIO pins above can be reassigned from the web UI's Settings page and are stored in NVS — the table shows the **defaults** the firmware falls back to after a full NVM/settings reset, not fixed pins.
 
-Any ESP32 dev board + a regular CAN transceiver breakout (TJA1050, MCP2551, or similar) wired to TX/RX above will work. A TJA1043 (or similar) breakout is also supported as a 2nd PHY option, with its extra STB/EN/ERR_N pins (optional, not required by a plain transceiver) wired as shown for standby control and fault monitoring.
+Any ESP32 dev board with 4 MB flash and a CAN transceiver breakout wired to TX/RX above will work. A TJA1043 (or similar) breakout is also supported as a 2nd PHY option, with its extra STB/EN/ERR_N pins wired as shown for standby control and fault monitoring.
+
+### Parts list
+
+| Part | Example | Notes |
+|---|---|---|
+| ESP32 board | ESP32-DevKitC / any ESP32-WROOM-32 board, 4 MB flash | Not ESP32-S2/S3/C3 - the firmware targets the original ESP32. |
+| CAN transceiver | **SN65HVD230** breakout (3.3 V) | Recommended: runs on 3.3 V like the ESP32. TJA1050/MCP2551 boards are 5 V parts - see *Logic levels* below. |
+| 12 V → 5 V converter | Buck module rated for **≥ 30 V input**, ≥ 500 mA out | e.g. an LM2596-class module, or a 12 V USB car charger. The bike's 12 V can spike well above 14 V. |
+| Input protection | 1 A inline fuse, Schottky diode (e.g. SS34), TVS diode (e.g. SMBJ18A) | Fuse first, diode against reversed wires, TVS across the input against spikes. |
+| Diagnostic plug | Deutsch DT-series 6-pin, the counterpart of the plug on your bike | See *The bike's 6-pin connector* below. |
+| Wire | Twisted pair for CAN-H/CAN-L, ~0.5 mm² (20 AWG) for power | Keep the CAN pair twisted and as short as practical. |
+| Optional | Push button (safe boot, GPIO 4 to GND), 2 LEDs + 330 Ω resistors, small enclosure | Most dev boards already have an LED on GPIO 2. |
+
+### Power
+
+The ESP32 needs 5 V (into the board's 5V/VIN pin) or 3.3 V, never the bike's 12 V directly. A running bike's electrical system sits around 14 V and can spike much higher when cranking or if a battery terminal comes loose, so:
+
+- Put a **1 A fuse** right at the 12 V source.
+- Add a **Schottky diode** in series so swapped wires can't destroy anything, and a **TVS diode** (e.g. SMBJ18A) from 12 V to ground after it.
+- Use a buck converter rated for at least 30 V input to make 5 V for the board.
+- Power it only while you work on the bike (from the ignition-switched supply, or unplug it). It is a service tool, not something to leave connected while riding.
+
+During development you can simply power the ESP32 from its USB cable and connect only CAN-H, CAN-L and ground to the bike.
+
+### Wiring
+
+```
+ Bike 6-pin connector                 Protection + power                     ESP32 board
+ ─────────────────────                ──────────────────                     ───────────
+ +12 V ──── 1 A fuse ── diode ─┬─ TVS to GND ── buck 12 V→5 V ── 5 V ───────── 5V / VIN
+ Ground ───────────────────────┴───────────────────────────── GND ─────────── GND
+
+                                      CAN transceiver (SN65HVD230)
+ CAN-H ─────── twisted pair ───────── CANH          3V3 ──────────────────── 3V3
+ CAN-L ─────── twisted pair ───────── CANL          GND ──────────────────── GND
+                                                    CTX / TXD ────────────── GPIO 22
+                                                    CRX / RXD ────────────── GPIO 21
+```
+
+All grounds (bike, buck converter, transceiver, ESP32) must be connected together.
+
+### Termination resistor
+
+A CAN bus needs exactly two 120 Ω resistors, one at each end, and the bike already has both. Most cheap transceiver boards (SN65HVD230, TJA1050, MCP2551) also have a 120 Ω resistor fitted between CANH and CANL, usually marked `121` (often R2 on SN65HVD230 boards). For a short tap into the bike's bus it often still works, but it lowers the bus resistance from ~60 Ω to ~40 Ω and can cause errors. **Remove it** (desolder it, or cut one end). With the bike off and the board unplugged you should measure about 60 Ω between CAN-H and CAN-L at the bike connector.
+
+### Logic levels (TJA1050 / MCP2551 boards)
+
+These transceivers run on 5 V and their RXD output swings to 5 V, but ESP32 pins are 3.3 V only. If you use one, power it from 5 V and put a voltage divider on RXD (e.g. 1 kΩ from the transceiver's RXD to GPIO 21, and 2 kΩ from GPIO 21 to GND). TXD can be driven directly from the ESP32. The SN65HVD230 avoids this entirely.
 
 ### The bike's 6-pin connector
 
 ![HD 6-pin connector](docs/hd-6pin-connector.png)
 
 This is the bike's own native 6-pin connector (not an OBD-II port) — usually a black weatherproof plug tucked under the seat or side cover, near the battery. This is where you tap into the HS-CAN bus with the CAN transceiver above.
+
+**Mating connector:** the diagnostic connector is a Deutsch DT-series 6-pin connector. Buy the *opposite half* of what is on your bike: a DT04-6P (pins) mates with a DT06-6S (sockets) and vice versa, plus the matching wedge lock (W6P for DT04, W6S for DT06) and size-16 contacts. Ready-made "Harley 6-pin diagnostic" pigtails are also sold online and save you the crimping.
 
 **Verify before building a cable**: pin numbering, wire colors, and connector shell style can vary by model/year. Cross-check against your bike's own wiring diagram, or probe the connector with a multimeter/scope (CAN H and L sit around 2.5 V idle, moving in opposite directions when there's bus traffic) before wiring it up.
 
