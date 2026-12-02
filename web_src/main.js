@@ -2530,6 +2530,21 @@ function handleActuatorWsResponse(msg) {
     actuatorState.lastFrame = msg.tx_hex;
   }
 
+  // Case 0: Neither the ABS nor the ECM reported a wheel speed, so the firmware could not confirm the bike is
+  // stationary. Nothing was actuated: warn the operator and only retry if they confirm.
+  if (msg.speed_unknown) {
+    actuatorState.on = false;
+    actuatorState.pulsing = false;
+    actuatorState.error = false;
+    actuatorStates[did] = actuatorState;
+    updateActuatorRowUi(did, actuatorState);
+    showActuatorAlertBanner('Wheel speed could not be read (no answer from ABS or ECM)', 'banner-timeout', isAbs);
+    hdConfirm('The wheel speed could not be read - neither the ABS nor the ECM answered. Only continue if the ' +
+      'motorcycle is stationary on a stand with both wheels still. Run ' + actuator.label + ' anyway?', 'Wheel speed unknown')
+      .then(proceed => { if (proceed && isAbs) triggerAbsActuatorCommand(did, { confirmSpeed: true }); });
+    return;
+  }
+
   // Case 1: Automatic asynchronous pulse reset completed on ESP32 (04 2F <DID> 00 00 00 00)
   if (msg.auto_reset) {
     if (actuatorPulseUiTimers[did]) {
@@ -2643,7 +2658,8 @@ function handleActuatorWsResponse(msg) {
 }
 
 // Dedicated ABS Actuator Trigger (CAN ID 0x7E1 · Service 0x2F · DID 0x0540)
-function triggerAbsActuatorCommand(did) {
+function triggerAbsActuatorCommand(did, opts) {
+  const confirmSpeed = !!(opts && opts.confirmSpeed);   // operator acknowledged "wheel speed unknown"
   const normDid = String(did || '0540').replace(/^0x/i, '').toUpperCase().padStart(4, '0');
   const actuator = ABS_OUTPUT_ACTUATORS.find(actuatorEntry => actuatorEntry.did === normDid) || ABS_OUTPUT_ACTUATORS[0];
   if (!actuator) return;
@@ -2696,7 +2712,8 @@ function triggerAbsActuatorCommand(did) {
     module: 'abs',
     target_id: '0x7E1',
     did: actuator.did,
-    state: 1
+    state: 1,
+    confirm_speed: confirmSpeed ? 1 : 0
   });
 
   if (telemetryWs && telemetryWs.readyState === WebSocket.OPEN) {
@@ -2706,7 +2723,7 @@ function triggerAbsActuatorCommand(did) {
     } catch (e) {}
   }
 
-  fetch(`/api/uds/outputs?id=0x7E1&module=abs&did=0x${encodeURIComponent(actuator.did)}&state=1`, {
+  fetch(`/api/uds/outputs?id=0x7E1&module=abs&did=0x${encodeURIComponent(actuator.did)}&state=1${confirmSpeed ? '&confirm_speed=1' : ''}`, {
     method: 'POST',
     cache: 'no-store'
   })
@@ -2774,6 +2791,19 @@ function cleanupModuleOutputs(manualReset) {
 // ----------------------------------------------------------------------------
 // WebSocket Receiver for Real-Time UDS Telemetry (DID 0x0200 & SID 0x2F)
 // ----------------------------------------------------------------------------
+// Operator heartbeat for the firmware's output deadman (see serviceOperatorDeadman() in web_server.cpp): if an
+// output is on and the firmware hears nothing for 4 s, it returns every output to the ECUs. Sent every second;
+// falls back to HTTP while an output page is open and the WebSocket is down.
+setInterval(() => {
+  if (!hdAuth.token) return;
+  if (telemetryWs && telemetryWs.readyState === WebSocket.OPEN) {
+    try { telemetryWs.send('{"action":"heartbeat"}'); return; } catch (e) {}
+  }
+  if (typeof ecmOut !== 'undefined' && ecmOut.open) {
+    fetch('/api/heartbeat', { method: 'POST', cache: 'no-store', hdNoAuthPrompt: true }).catch(() => {});
+  }
+}, 1000);
+
 function initTelemetryWebSocket() {
   if (!window.WebSocket) return;
   if (telemetryWs && (telemetryWs.readyState === WebSocket.OPEN || telemetryWs.readyState === WebSocket.CONNECTING)) {
@@ -2845,6 +2875,12 @@ function initTelemetryWebSocket() {
           showBatteryWarningBanner(msg.voltage, msg.message);
         } else if (msg.type === 'outputs_telemetry') {
           updateOutputsHeaderTelemetry(msg.battery_voltage, msg.engine_speed);
+        } else if (msg.type === 'failsafe') {
+          // The firmware's deadman released every output (no heartbeat from this UI for 4 s).
+          showActuatorAlertBanner(msg.message || 'All outputs were returned to the ECUs (failsafe).', 'banner-error', true);
+          const outMsg = document.getElementById('ecmout-msg');
+          if (outMsg) { outMsg.textContent = msg.message || ''; outMsg.className = 'actuator-banner banner-error'; }
+          if (ecmOut.open) ecmOutRefresh();
         } else if (msg.type === 'actuator_cleanup') {
           const isAbsClean = (normalizedMod === 'abs');
           showActuatorAlertBanner(
@@ -3042,26 +3078,37 @@ function ecmOutBusy(busyState) {
   document.querySelectorAll('#ecmout-list button').forEach(buttonElement => { buttonElement.disabled = busyState; });
 }
 
-async function ecmOutCmd(key, op, value) {
+async function ecmOutCmd(key, op, value, confirmSpeed) {
   if (ecmOut.busy) return;
   const neutralCheckbox = document.getElementById('ecmout-neutral');
   const neutral = (outIsBcm() || outIsAbs() || outIsSpdo() || (neutralCheckbox && neutralCheckbox.checked)) ? 1 : 0;
-  if ((outIsBcm() || outIsAbs()) && (op === 'on' || op === 'fire') && ecmOut.cat) {
+  if (!confirmSpeed && (outIsBcm() || outIsAbs()) && (op === 'on' || op === 'fire') && ecmOut.cat) {
     const outputDef = ecmOut.cat.outputs.find(outputEntry => outputEntry.key === key);
     if (outputDef && outputDef.warn && !(await hdConfirm(outputDef.warn, outputDef.name))) return;
   }
   ecmOutBusy(true);
-  fetch(`${ecmOut.base}/cmd?key=${encodeURIComponent(key)}&op=${op}&value=${value}&neutral=${neutral}`, { method: 'POST', cache: 'no-store' })
+  let retryWithSpeedConfirm = false;
+  fetch(`${ecmOut.base}/cmd?key=${encodeURIComponent(key)}&op=${op}&value=${value}&neutral=${neutral}${confirmSpeed ? '&confirm_speed=1' : ''}`, { method: 'POST', cache: 'no-store' })
     .then(response => response.json())
-    .then(cmdResult => {
+    .then(async cmdResult => {
       const msgElement = document.getElementById('ecmout-msg');
       if (msgElement) { msgElement.textContent = cmdResult.msg || ''; msgElement.className = 'actuator-banner ' + (cmdResult.ok ? 'banner-ok' : 'banner-error'); }
+      // Neither ABS nor ECM reported a wheel speed: nothing ran. Warn, and retry only if the operator confirms.
+      if (cmdResult.speed_unknown) {
+        retryWithSpeedConfirm = await hdConfirm(
+          'The wheel speed could not be read - neither the ABS nor the ECM answered. Only continue if the motorcycle ' +
+          'is stationary on a stand with both wheels still.', 'Wheel speed unknown');
+      }
     })
     .catch(() => {
       const msgElement = document.getElementById('ecmout-msg');
       if (msgElement) { msgElement.textContent = 'No response from the ESP32'; msgElement.className = 'actuator-banner banner-error'; }
     })
-    .then(() => { ecmOutBusy(false); return ecmOutRefresh(); });
+    .then(() => {
+      ecmOutBusy(false);
+      if (retryWithSpeedConfirm) return ecmOutCmd(key, op, value, true);
+      return ecmOutRefresh();
+    });
 }
 
 function ecmOutExit(manual) {

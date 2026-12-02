@@ -70,9 +70,20 @@
 
 static WebServer server(80);
 
+// Operator heartbeat ("deadman"): the web UI sends {"action":"heartbeat"} over the WebSocket every second
+// (or POST /api/heartbeat when the WebSocket is down), and every authenticated API call counts too. If an output
+// is energized and nothing has been heard from the operator for OPERATOR_HEARTBEAT_TIMEOUT_MS - e.g. the phone
+// dropped off Wi-Fi without the TCP connection closing - every output is released. See serviceOperatorDeadman().
+static volatile uint32_t s_lastOperatorHeartbeatMs     = 0;
+static const uint32_t    OPERATOR_HEARTBEAT_TIMEOUT_MS = 4000;
+static inline void noteOperatorAlive() { s_lastOperatorHeartbeatMs = millis(); }
+
 // Registers an /api/* route that requires a logged-in session (see web_auth.h).
 static void onApi(const char *uri, HTTPMethod method, WebServer::THandlerFunction handler) {
-    server.on(uri, method, WebAuth::guard(server, handler));
+    server.on(uri, method, WebAuth::guard(server, [handler]() {
+        noteOperatorAlive();
+        handler();
+    }));
 }
 
 // Escapes a C string for safe embedding in a JSON string literal.
@@ -108,7 +119,10 @@ static const size_t BCM_0200_JSON_BUFFER_SIZE = 1536;
 static EcmInputs0200   s_web_ecm_inputs;
 static AbsInputs0200   s_web_abs_inputs;
 static BcmInputs0200   s_web_bcm_inputs;
-static HDDtcRecord s_web_dtcs[16];
+// 123 B per record. 48 records covers what a 256-byte ISO-TP response can carry (63) for any real module;
+// the read_dtc reply flags "list_full" if the buffer filled up.
+static const uint8_t WEB_MAX_DTCS = 48;
+static HDDtcRecord s_web_dtcs[WEB_MAX_DTCS];
 
 // ---- Live DID 0x0200 poller task (own buffers; the web loop only broadcasts finished frames) ----
 static EcmInputs0200     s_poll_ecm;
@@ -396,8 +410,25 @@ static void checkAndBroadcastAbsOutputsSafeguard() {
     }
 }
 
+// Shared JSON for an actuator command result (WebSocket broadcast + HTTP reply).
+static void formatActuatorResponseJson(char *out, size_t outLen, const char *moduleName, uint32_t targetId,
+                                       bool succeeded, const ActuatorOutputResult &r) {
+    snprintf(out, outLen,
+             "{\"type\":\"actuator_response\",\"module\":\"%s\",\"target_id\":\"0x%03X\",\"ok\":%s,"
+             "\"did\":\"%04X\",\"requested_state\":%u,\"state\":%u,\"pulse_ms\":%u,"
+             "\"got_reply\":%s,\"is_positive\":%s,\"is_negative\":%s,\"rpm_interlock\":%s,\"speed_interlock\":%s,"
+             "\"speed_unknown\":%s,\"nrc\":%u,\"tx_hex\":\"%s\",\"rx_hex\":\"%s\",\"message\":\"%s\"}",
+             moduleName, (unsigned)targetId, succeeded ? "true" : "false",
+             r.did, r.requested_state, r.current_state, (unsigned)r.pulse_duration_ms,
+             r.got_reply ? "true" : "false", r.is_positive ? "true" : "false", r.is_negative ? "true" : "false",
+             r.rpm_interlock ? "true" : "false", r.speed_interlock ? "true" : "false", r.speed_unknown ? "true" : "false",
+             r.nrc, r.tx_frame_hex, r.rx_frame_hex, r.message);
+}
+
 void MainWebServer::processWsActionJson(const char *messageBuffer) {
     if (messageBuffer == nullptr || messageBuffer[0] == '\0') return;
+    noteOperatorAlive();   // any message from the UI proves the operator is still connected
+    if (strstr(messageBuffer, "\"heartbeat\"") != nullptr) return;
 
     // 1A. ABS UDS Service 0x2F Actuator Control (Target CAN ID: 0x7E1):
     //     {"action":"control_abs_output", "did":"0540", "state": 1}
@@ -411,29 +442,14 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
             did = HD_DID_ACT_ABS_PUMP_MOTOR;
         }
 
+        // "confirm_speed":1 = the operator acknowledged the "wheel speed could not be read" warning.
+        const bool confirmSpeed = strstr(messageBuffer, "\"confirm_speed\":1") != nullptr ||
+                                  strstr(messageBuffer, "\"confirm_speed\":true") != nullptr;
         ActuatorOutputResult actuatorResult;
-        bool succeeded = UdsHandler::controlAbsActuatorOutput(did, state, actuatorResult, 600);
+        bool succeeded = UdsHandler::controlAbsActuatorOutput(did, state, actuatorResult, 600, confirmSpeed);
 
-        char responseJson[520];
-        snprintf(responseJson, sizeof(responseJson),
-                 "{\"type\":\"actuator_response\",\"module\":\"abs\",\"target_id\":\"0x7E1\",\"ok\":%s,"
-                 "\"did\":\"%04X\",\"requested_state\":%u,\"state\":%u,\"pulse_ms\":%u,"
-                 "\"got_reply\":%s,\"is_positive\":%s,\"is_negative\":%s,\"rpm_interlock\":%s,\"speed_interlock\":%s,"
-                 "\"nrc\":%u,\"tx_hex\":\"%s\",\"rx_hex\":\"%s\",\"message\":\"%s\"}",
-                 succeeded ? "true" : "false",
-                 actuatorResult.did,
-                 actuatorResult.requested_state,
-                 actuatorResult.current_state,
-                 actuatorResult.pulse_duration_ms,
-                 actuatorResult.got_reply ? "true" : "false",
-                 actuatorResult.is_positive ? "true" : "false",
-                 actuatorResult.is_negative ? "true" : "false",
-                 actuatorResult.rpm_interlock ? "true" : "false",
-                 actuatorResult.speed_interlock ? "true" : "false",
-                 actuatorResult.nrc,
-                 actuatorResult.tx_frame_hex,
-                 actuatorResult.rx_frame_hex,
-                 actuatorResult.message);
+        char responseJson[560];
+        formatActuatorResponseJson(responseJson, sizeof(responseJson), "abs", HD_ECU_ABS, succeeded, actuatorResult);
         broadcastWsJson(responseJson);
 
         last_voltage_check_ms = millis();
@@ -477,26 +493,8 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
             abs_outputs_view_active = true;
             ActuatorOutputResult absActuatorResult;
             bool absSucceeded = UdsHandler::controlAbsActuatorOutput(did, state, absActuatorResult, 600);
-            char absResponseJson[520];
-            snprintf(absResponseJson, sizeof(absResponseJson),
-                     "{\"type\":\"actuator_response\",\"module\":\"abs\",\"target_id\":\"0x7E1\",\"ok\":%s,"
-                     "\"did\":\"%04X\",\"requested_state\":%u,\"state\":%u,\"pulse_ms\":%u,"
-                     "\"got_reply\":%s,\"is_positive\":%s,\"is_negative\":%s,\"rpm_interlock\":%s,\"speed_interlock\":%s,"
-                     "\"nrc\":%u,\"tx_hex\":\"%s\",\"rx_hex\":\"%s\",\"message\":\"%s\"}",
-                     absSucceeded ? "true" : "false",
-                     absActuatorResult.did,
-                     absActuatorResult.requested_state,
-                     absActuatorResult.current_state,
-                     absActuatorResult.pulse_duration_ms,
-                     absActuatorResult.got_reply ? "true" : "false",
-                     absActuatorResult.is_positive ? "true" : "false",
-                     absActuatorResult.is_negative ? "true" : "false",
-                     absActuatorResult.rpm_interlock ? "true" : "false",
-                     absActuatorResult.speed_interlock ? "true" : "false",
-                     absActuatorResult.nrc,
-                     absActuatorResult.tx_frame_hex,
-                     absActuatorResult.rx_frame_hex,
-                     absActuatorResult.message);
+            char absResponseJson[560];
+            formatActuatorResponseJson(absResponseJson, sizeof(absResponseJson), "abs", HD_ECU_ABS, absSucceeded, absActuatorResult);
             broadcastWsJson(absResponseJson);
             return;
         }
@@ -575,34 +573,68 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
     }
 }
 
+// ----------------------------------------------------------------------------
+// Failsafe: return every actuator / service session to the ECUs.
+// Used when the operator's WebSocket disconnects or closes, and by the heartbeat deadman.
+// ----------------------------------------------------------------------------
+static bool anyOutputEnergized() {
+    return EcmOutputs::anyOutputActive() || BcmOutputs::anyOutputActive() || AbsOutputs::anyOutputActive() ||
+           SpdoOutputs::anyOutputActive() || UdsHandler::isAnyActuatorActive();
+}
+
+static bool anyServiceSessionActive() {
+    return abs_outputs_view_active || UdsHandler::isAbsOutputsPageActive() || anyOutputEnergized() ||
+           EcmOutputs::pageActive() || BcmOutputs::pageActive() || AbsOutputs::pageActive() || SpdoOutputs::pageActive() ||
+           EcmSpecial::pageActive() || BcmSpecial::pageActive() || AbsSpecial::pageActive() || SpdoSpecial::pageActive() ||
+           RadSpecial::pageActive() || LhcSpecial::pageActive() || ProcRunner::isActive();
+}
+
+static void failsafeReleaseAll(const char *reason) {
+    Serial.printf("[FAILSAFE] %s -> returning all outputs to the ECUs + default session.\n", reason);
+    outputs_view_active = false;
+    if (abs_outputs_view_active || UdsHandler::isAbsOutputsPageActive()) {
+        abs_outputs_view_active = false;
+        UdsHandler::cleanupAbsActuatorOutputs();   // 04 2F 05 40 00.. + 02 10 01, stops 02 3E 80
+    }
+    // Each module only if it has something open, so an idle module sees no extra bus traffic.
+    if (EcmOutputs::pageActive()  || EcmOutputs::anyOutputActive())  EcmOutputs::exitPage("failsafe");
+    if (BcmOutputs::pageActive()  || BcmOutputs::anyOutputActive())  BcmOutputs::exitPage("failsafe");
+    if (AbsOutputs::pageActive()  || AbsOutputs::anyOutputActive())  AbsOutputs::exitPage("failsafe");
+    if (SpdoOutputs::pageActive() || SpdoOutputs::anyOutputActive()) SpdoOutputs::exitPage("failsafe");
+    if (EcmSpecial::pageActive())  EcmSpecial::exitPage("failsafe");
+    if (BcmSpecial::pageActive())  BcmSpecial::exitPage("failsafe");
+    if (AbsSpecial::pageActive())  AbsSpecial::exitPage("failsafe");
+    if (SpdoSpecial::pageActive()) SpdoSpecial::exitPage("failsafe");
+    if (RadSpecial::pageActive())  RadSpecial::exitPage("failsafe");
+    if (LhcSpecial::pageActive())  LhcSpecial::exitPage("failsafe");
+    if (ProcRunner::isActive())    ProcRunner::abort(reason, nullptr, 0);
+}
+
+// Deadman: an energized output with no sign of life from the operator for OPERATOR_HEARTBEAT_TIMEOUT_MS is released.
+// (Guided procedures are not cut by the deadman - the operator may be pumping the brake lever with the phone
+// locked - but they are still aborted when the WebSocket disconnects.)
+static void serviceOperatorDeadman() {
+    static bool wasEnergized = false;
+    const bool energized = anyOutputEnergized();
+    if (energized && !wasEnergized) noteOperatorAlive();   // the command that switched it on counts as alive
+    wasEnergized = energized;
+    if (!energized) return;
+    if ((uint32_t)(millis() - s_lastOperatorHeartbeatMs) < OPERATOR_HEARTBEAT_TIMEOUT_MS) return;
+    failsafeReleaseAll("operator heartbeat lost (no contact from the web UI for 4 s)");
+    wasEnergized = false;
+    MainWebServer::broadcastWsJson("{\"type\":\"failsafe\",\"reason\":\"heartbeat\","
+                                   "\"message\":\"Lost contact with the web UI for 4 s - all outputs were returned to the ECUs.\"}");
+}
+
 static void serviceWsClients() {
     for (size_t clientIndex = 0; clientIndex < MAX_WS_CLIENTS; clientIndex++) {
         bool currentlyConnected = (wsClients[clientIndex] && wsClients[clientIndex].connected());
         if (!currentlyConnected && wsClientWasConnected[clientIndex]) {
             wsClientWasConnected[clientIndex] = false;
             Serial.println("[WS] WebSocket client disconnected.");
-            // Failsafe Requirement: If WebSocket drops while ABS or ECM outputs view or any actuator is active,
-            // immediately execute ReturnControlToECU + Default Session (02 10 01) + Stop TesterPresent!
-            if (abs_outputs_view_active || UdsHandler::isAbsOutputsPageActive()) {
-                abs_outputs_view_active = false;
-                outputs_view_active     = false;
-                Serial.println("[WS-FAILSAFE] Connection dropped during ABS actuator testing -> Sending 04 2F 05 40 00 00 00 00 + 02 10 01 to 0x7E1 & stopping 02 3E 80!");
-                UdsHandler::cleanupAbsActuatorOutputs();
-            } else if (EcmOutputs::pageActive() || EcmOutputs::anyOutputActive() || BcmOutputs::pageActive() || BcmOutputs::anyOutputActive() || AbsOutputs::pageActive() || AbsOutputs::anyOutputActive() || SpdoOutputs::pageActive() || SpdoOutputs::anyOutputActive() || BcmSpecial::pageActive() || AbsSpecial::pageActive() || SpdoSpecial::pageActive() || RadSpecial::pageActive() || LhcSpecial::pageActive()) {
-                outputs_view_active = false;
-                uint32_t targetModuleId = (settings.active_module_id != 0) ? settings.active_module_id : HD_ECU_ECM;
-                Serial.println("[WS-FAILSAFE] Connection dropped during actuator testing -> Executing 7-DID cleanup + 02 10 01!");
-                EcmOutputs::exitPage("failsafe");
-                BcmOutputs::exitPage("failsafe");
-                AbsOutputs::exitPage("failsafe");
-                SpdoOutputs::exitPage("failsafe");
-                EcmSpecial::exitPage("failsafe");
-                BcmSpecial::exitPage("failsafe");
-                AbsSpecial::exitPage("failsafe");
-                SpdoSpecial::exitPage("failsafe");
-                RadSpecial::exitPage("failsafe");
-                LhcSpecial::exitPage("failsafe");
-            }
+            // Failsafe: the operator's WebSocket dropped while something was running -> return control to the
+            // ECUs (ReturnControlToECU + Default Session 02 10 01 + stop TesterPresent).
+            if (anyServiceSessionActive()) failsafeReleaseAll("WebSocket connection dropped");
         }
 
         if (currentlyConnected) {
@@ -633,26 +665,7 @@ static void serviceWsClients() {
                 if (opcode == 0x08) { // Connection Close
                     wsClients[clientIndex].stop();
                     wsClientWasConnected[clientIndex] = false;
-                    if (abs_outputs_view_active || UdsHandler::isAbsOutputsPageActive()) {
-                        abs_outputs_view_active = false;
-                        outputs_view_active     = false;
-                        Serial.println("[WS-FAILSAFE] Client closed WebSocket during ABS actuator testing -> Sending 04 2F 05 40 00 00 00 00 + 02 10 01 to 0x7E1!");
-                        UdsHandler::cleanupAbsActuatorOutputs();
-                    } else if (EcmOutputs::pageActive() || EcmOutputs::anyOutputActive() || BcmOutputs::pageActive() || BcmOutputs::anyOutputActive() || AbsOutputs::pageActive() || AbsOutputs::anyOutputActive() || SpdoOutputs::pageActive() || SpdoOutputs::anyOutputActive() || BcmSpecial::pageActive() || AbsSpecial::pageActive() || SpdoSpecial::pageActive() || RadSpecial::pageActive() || LhcSpecial::pageActive()) {
-                        outputs_view_active = false;
-                        uint32_t targetModuleId = (settings.active_module_id != 0) ? settings.active_module_id : HD_ECU_ECM;
-                        Serial.println("[WS-FAILSAFE] Client closed WebSocket during actuator testing -> Executing 7-DID cleanup + 02 10 01!");
-                        EcmOutputs::exitPage("failsafe");
-                        BcmOutputs::exitPage("failsafe");
-                        AbsOutputs::exitPage("failsafe");
-                        SpdoOutputs::exitPage("failsafe");
-                        EcmSpecial::exitPage("failsafe");
-                        BcmSpecial::exitPage("failsafe");
-                        AbsSpecial::exitPage("failsafe");
-                        SpdoSpecial::exitPage("failsafe");
-                        RadSpecial::exitPage("failsafe");
-                        LhcSpecial::exitPage("failsafe");
-                    }
+                    if (anyServiceSessionActive()) failsafeReleaseAll("WebSocket closed by the client");
                     break;
                 } else if (opcode == 0x09) { // Ping -> Pong
                     uint8_t pongFrame[2] = {0x8A, 0x00};
@@ -919,6 +932,7 @@ void MainWebServer::setLiveStream0200(bool enableStreaming) {
 void MainWebServer::handleClient() {
     server.handleClient();
     serviceWsClients();
+    serviceOperatorDeadman();
 
     // 1. Service non-blocking asynchronous pulse timers for UDS 0x2F actuators
     //    (e.g., 1000ms auto-reset for ABS Pump Motor 0x0540 on 0x7E1, 2000ms for Fuel Pump 0x0502 on 0x7E0)
@@ -1159,6 +1173,9 @@ void MainWebServer::init() {
                                 WebAuth::AUTH_HEADER_KEYS[0], WebAuth::AUTH_HEADER_KEYS[1], WebAuth::AUTH_HEADER_KEYS[2]};
     server.collectHeaders(headerKeys, sizeof(headerKeys) / sizeof(headerKeys[0]));
     WebAuth::registerRoutes(server);   // /api/login, /api/logout (public)
+    onApi("/api/heartbeat", HTTP_POST, []() {   // HTTP fallback for the operator deadman (onApi notes it)
+        server.send(200, "application/json", "{\"ok\":true}");
+    });
 
     // ------------------------------------------------------------------------
     // 0. GET /ws - RFC 6455 WebSocket Upgrade Endpoint for Live Telemetry
@@ -1692,7 +1709,7 @@ void MainWebServer::init() {
             uint32_t moduleId = detectedModuleIds[i];
             delay(50);
             uint8_t dtcCount = 0;
-            bool responded = UdsHandler::readDtcSynchronous(moduleId, s_web_dtcs, 16, &dtcCount, 1200);
+            bool responded = UdsHandler::readDtcSynchronous(moduleId, s_web_dtcs, WEB_MAX_DTCS, &dtcCount, 1200);
             if (!responded) dtcCount = 0;
             totalDtcCount += dtcCount;
 
@@ -1749,7 +1766,7 @@ void MainWebServer::init() {
         Serial.printf("[WEB] POST /api/uds/read_dtc -> Reading DTCs from ECU 0x%03X\n", target_id);
 
         uint8_t count = 0;
-        bool responded = UdsHandler::readDtcSynchronous(target_id, s_web_dtcs, 16, &count, 1200);
+        bool responded = UdsHandler::readDtcSynchronous(target_id, s_web_dtcs, WEB_MAX_DTCS, &count, 1200);
 
         char modHex[10];
         snprintf(modHex, sizeof(modHex), "0x%03X", target_id);
@@ -1766,7 +1783,7 @@ void MainWebServer::init() {
         json.reserve(count * 180 + 160);
         json = "{\"ok\":true,\"module_id\":\"" + String(modHex) + "\",";
         json += "\"module_name\":\"" + String(lookupModuleName(target_id)) + "\",";
-        json += "\"count\":" + String(count) + ",\"dtcs\":[";
+        json += "\"count\":" + String(count) + ",\"list_full\":" + String(count >= WEB_MAX_DTCS ? "true" : "false") + ",\"dtcs\":[";
 
         for (uint8_t i = 0; i < count; i++) {
             if (i > 0) json += ",";
@@ -2014,36 +2031,16 @@ void MainWebServer::init() {
         bool succeeded = false;
         if (target_id == HD_ECU_ABS || did == HD_DID_ACT_ABS_PUMP_MOTOR) {
             abs_outputs_view_active = true;
-            succeeded = UdsHandler::controlAbsActuatorOutput(did, state, actuatorResult, 600);
+            const bool confirmSpeed = server.hasArg("confirm_speed") && server.arg("confirm_speed") == "1";
+            succeeded = UdsHandler::controlAbsActuatorOutput(did, state, actuatorResult, 600, confirmSpeed);
         } else {
             succeeded = UdsHandler::controlActuatorOutput(target_id, did, state, actuatorResult, 550);
         }
 
-        char respJson[520];
-        snprintf(
-            respJson,
-            sizeof(respJson),
-            "{\"type\":\"actuator_response\",\"module\":\"%s\",\"target_id\":\"0x%03X\",\"ok\":%s,"
-            "\"did\":\"%04X\",\"requested_state\":%u,\"state\":%u,\"pulse_ms\":%u,"
-            "\"got_reply\":%s,\"is_positive\":%s,\"is_negative\":%s,\"rpm_interlock\":%s,\"speed_interlock\":%s,"
-            "\"nrc\":%u,\"tx_hex\":\"%s\",\"rx_hex\":\"%s\",\"message\":\"%s\"}",
-            (target_id == HD_ECU_ABS || did == HD_DID_ACT_ABS_PUMP_MOTOR) ? "abs" : "ecm",
-            (target_id == HD_ECU_ABS || did == HD_DID_ACT_ABS_PUMP_MOTOR) ? HD_ECU_ABS : target_id,
-            succeeded ? "true" : "false",
-            actuatorResult.did,
-            actuatorResult.requested_state,
-            actuatorResult.current_state,
-            actuatorResult.pulse_duration_ms,
-            actuatorResult.got_reply ? "true" : "false",
-            actuatorResult.is_positive ? "true" : "false",
-            actuatorResult.is_negative ? "true" : "false",
-            actuatorResult.rpm_interlock ? "true" : "false",
-            actuatorResult.speed_interlock ? "true" : "false",
-            actuatorResult.nrc,
-            actuatorResult.tx_frame_hex,
-            actuatorResult.rx_frame_hex,
-            actuatorResult.message
-        );
+        const bool isAbs = (target_id == HD_ECU_ABS || did == HD_DID_ACT_ABS_PUMP_MOTOR);
+        char respJson[560];
+        formatActuatorResponseJson(respJson, sizeof(respJson), isAbs ? "abs" : "ecm", isAbs ? HD_ECU_ABS : target_id,
+                                   succeeded, actuatorResult);
         MainWebServer::broadcastWsJson(respJson);
         server.send(200, "application/json", respJson);
     });
@@ -2183,9 +2180,12 @@ void MainWebServer::init() {
     onApi("/api/abs/outputs/cmd", HTTP_POST, []() {
         String key = server.arg("key"), op = server.arg("op");
         char statusMessage[128];
-        bool succeeded = AbsOutputs::command(key.c_str(), op.c_str(), statusMessage, sizeof(statusMessage));
-        char out[220];
-        snprintf(out, sizeof(out), "{\"ok\":%s,\"msg\":\"%s\"}", succeeded ? "true" : "false", statusMessage);
+        const bool confirmSpeed = server.hasArg("confirm_speed") && server.arg("confirm_speed") == "1";
+        bool speedUnknown = false;
+        bool succeeded = AbsOutputs::command(key.c_str(), op.c_str(), statusMessage, sizeof(statusMessage), confirmSpeed, &speedUnknown);
+        char out[240];
+        snprintf(out, sizeof(out), "{\"ok\":%s,\"speed_unknown\":%s,\"msg\":\"%s\"}", succeeded ? "true" : "false",
+                 speedUnknown ? "true" : "false", statusMessage);
         server.send(200, "application/json", out);
     });
     onApi("/api/abs/outputs/status", HTTP_GET, []() {

@@ -26,7 +26,10 @@ public:
     static bool enter(char *statusMessage, size_t statusMessageLength);
     static void returnAll(const char *reason);
     static void exitPage(const char *reason);
-    static bool command(const char *testKey, const char *operationName, char *statusMessage, size_t statusMessageLength);
+    // allowUnknownSpeed: the operator confirmed the "wheel speed could not be read" warning. If speed is unknown
+    // and not confirmed, nothing is actuated and *speedUnknown (if given) is set so the UI can ask.
+    static bool command(const char *testKey, const char *operationName, char *statusMessage, size_t statusMessageLength,
+                        bool allowUnknownSpeed = false, bool *speedUnknown = nullptr);
     static bool setProfile(int profileIndex);                    // -1 = automatic (by Calibration ID)
     static void loop();
     static size_t catalogJson(char *outputBuffer, size_t maxOutputLength);
