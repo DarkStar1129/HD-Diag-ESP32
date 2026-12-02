@@ -34,8 +34,20 @@ jobs:
           [ "${GITHUB_REF_TYPE}" = "tag" ] || VERSION="dev-${GITHUB_SHA::7}"
           M=.pio/build/esp32_hd
           S=.pio/build/safeboot_hd
-          BOOT_APP0="$M/boot_app0.bin"
-          [ -f "$BOOT_APP0" ] || BOOT_APP0=$(find ~/.platformio/packages -name boot_app0.bin -path '*esp32*' | head -1)
+          # boot_app0.bin ships with the Arduino framework package (<framework>/tools/partitions/), not in the build folder.
+          FRAMEWORK_DIR=$(python - <<'PY'
+          from platformio.platform.factory import PlatformFactory
+          import configparser
+          cfg = configparser.ConfigParser(); cfg.read("platformio.ini")
+          platform = PlatformFactory.new(cfg["env:esp32_hd"]["platform"])
+          print(platform.get_package_dir("framework-arduinoespressif32") or "")
+          PY
+          ) || FRAMEWORK_DIR=""
+          BOOT_APP0="$FRAMEWORK_DIR/tools/partitions/boot_app0.bin"
+          if [ ! -f "$BOOT_APP0" ]; then
+            BOOT_APP0=$(find "$HOME" -name boot_app0.bin -path '*partitions*' 2>/dev/null | head -1)
+          fi
+          echo "boot_app0.bin: $BOOT_APP0"
           [ -f "$BOOT_APP0" ] || { echo "boot_app0.bin not found"; exit 1; }
           mkdir -p dist/flasher
           cp "$M/bootloader.bin"  dist/bootloader.bin

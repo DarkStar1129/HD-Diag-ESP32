@@ -62,12 +62,22 @@ def full_flash(source, target, env):
     run([python, "-m", "esptool", "--chip", "esp32"] + port_args + ["--baud", speed, "write_flash",
          "0x1000",   os.path.join(build_main, "bootloader.bin"),
          "0x8000",   os.path.join(build_main, "partitions.bin"),
-         "0xe000",   os.path.join(build_main, "boot_app0.bin"),
+         "0xe000",   boot_app0_path(),
          "0x140000", os.path.join(build_main, "firmware.bin"),
          "0x10000",  os.path.join(build_safe, "firmware.bin")])
 
     print("[flash_full] Done: chip erased; bootloader + partition table + boot_app0 written; "
           "safe-boot firmware in the factory slot (0x10000); main app in ota_0 (0x140000).")
+
+
+def boot_app0_path():
+    # boot_app0.bin (selects ota_0 on first boot) ships with the Arduino framework package, not in the
+    # build folder: <framework-arduinoespressif32>/tools/partitions/boot_app0.bin.
+    framework_dir = env.PioPlatform().get_package_dir("framework-arduinoespressif32")
+    path = os.path.join(framework_dir or "", "tools", "partitions", "boot_app0.bin")
+    if not os.path.isfile(path):
+        raise FileNotFoundError("[flash_full] boot_app0.bin not found at " + path)
+    return path
 
 
 env.AddCustomTarget(
@@ -87,7 +97,7 @@ env.AddCustomTarget(
 #   python -m esptool --chip esp32 --port <PORT> --baud 921600 write_flash ^
 #       0x1000   .pio/build/esp32_hd/bootloader.bin ^
 #       0x8000   .pio/build/esp32_hd/partitions.bin ^
-#       0xe000   .pio/build/esp32_hd/boot_app0.bin ^
+#       0xe000   <PlatformIO packages>/framework-arduinoespressif32/tools/partitions/boot_app0.bin ^
 #       0x140000 .pio/build/esp32_hd/firmware.bin ^
 #       0x10000  .pio/build/safeboot_hd/firmware.bin
 #
