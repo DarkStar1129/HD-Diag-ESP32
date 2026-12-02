@@ -35,7 +35,12 @@ Factory and aftermarket HD scan tools are expensive, licensed, and closed. HD-Di
 
 | | |
 |---|---|
-** New screenshots pending.
+| ![Module scan](docs/screenshots/01-module-scan.png) Module auto-scan with live DTC counts | ![ECU identification](docs/screenshots/02-ecu-identification.png) ECU identification + decoded vehicle info |
+| ![Live inputs](docs/screenshots/03-live-inputs.png) Live module inputs (41 ECM parameters) | ![Output tests](docs/screenshots/04-output-tests.png) Actuator/output bench tests |
+| ![DTC read/clear](docs/screenshots/05-dtc-read-clear.png) Diagnostic trouble codes, read & clear | ![PIN & FOB](docs/screenshots/06-pin-and-fob.png) Anti-theft PIN write + Key FOB assignment |
+| ![ABS bleed](docs/screenshots/07-abs-bleed-procedure.png) Guided ABS bleed procedure with live pump-pulse tracking | |
+
+The screenshots were taken from the original ESP32-HD firmware with the header updated to the new name; the login screen and the new settings fields are not shown yet. A short demo video of the web UI is in [`docs/esp32-hd-webui-demo-video.mp4`](docs/esp32-hd-webui-demo-video.mp4).
 
 ## Hardware
 
