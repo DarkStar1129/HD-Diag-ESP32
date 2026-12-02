@@ -1,0 +1,41 @@
+name: Tested on my bike
+description: Report what works (or not) on a real motorcycle - this helps everyone
+labels: [test-report]
+body:
+  - type: input
+    id: bike
+    attributes:
+      label: Motorcycle model and year
+      placeholder: e.g. 2021 Street Glide Special (FLHXS)
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: ESP32 board and CAN transceiver
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What did you try, and did it work?
+      description: Tick the features that worked. Describe anything that didn't below.
+      options:
+        - label: Module scan finds the modules
+        - label: Read / clear DTCs
+        - label: ECU identification (VIN, part numbers)
+        - label: Live data (module inputs)
+        - label: Output / actuator tests
+        - label: Special functions
+        - label: BCM PIN / key FOB
+        - label: Guided ABS bleed
+        - label: Firmware update through safe boot
+  - type: textarea
+    id: notes
+    attributes:
+      label: Details
+      description: What didn't work, error messages, anything unusual. Please leave out your VIN and device password.

@@ -1,0 +1,35 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      description: Shown in the web UI header, e.g. "v12 build 13".
+    validations:
+      required: true
+  - type: input
+    id: bike
+    attributes:
+      label: Motorcycle (model and year), or "bench / no bike"
+  - type: input
+    id: hardware
+    attributes:
+      label: ESP32 board and CAN transceiver
+      description: e.g. ESP32-DevKitC + SN65HVD230
+  - type: textarea
+    id: log
+    attributes:
+      label: Serial log
+      description: |
+        The USB serial output (921600 baud) around the problem. Turn on Settings > CAN traffic log for CAN issues.
+        Remove your device password ([SEC] Device password line) and your VIN before posting.
+      render: text
