@@ -116,13 +116,14 @@ enum CanChipType {
 // ============================================================================
 // 3. WI-FI ACCESS POINT & STATION CONFIGURATION
 // ============================================================================
-// Default mode is STA mode on SSID "HD-Diag-ESP32" with password "1122334455".
-// If cannot find/connect to STA SSID, automatically enters AP mode with
+// No home/hotspot network is configured out of the box (a built-in SSID + published password would let
+// anyone host that network and have the device join it). With no STA SSID set, the device starts its own
+// access point straight away. If an STA network is set but cannot be joined, it falls back to AP mode with
 // SSID "HD-Diag-ESP32", secured with WPA2 using the per-device random password
 // (printed on the serial console at every boot - see device_secrets.h).
 #define DEFAULT_WIFI_MODE_AP   false
-#define DEFAULT_WIFI_SSID      "HD-Diag-ESP32"
-#define DEFAULT_WIFI_PASS      "1122334455"
+#define DEFAULT_WIFI_SSID      ""
+#define DEFAULT_WIFI_PASS      ""
 #define DEFAULT_AP_SSID        "HD-Diag-ESP32"
 #define DEFAULT_AP_PASS        ""                   // empty = WPA2 with the per-device random password (device_secrets.h)
 #define SAFEBOOT_AP_SSID       "HD-Diag-ESP32-SAFEBOOT"

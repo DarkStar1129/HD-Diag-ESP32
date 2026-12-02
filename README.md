@@ -112,6 +112,7 @@ pio run -e flash_full -t fullflash --upload-port COM5           # Windows, if au
    This random password is generated on the very first boot and is unique to your board. Write it down.
 2. The board starts a WPA2 Wi-Fi access point (`HD-Diag-ESP32` by default) secured with that password. Connect your phone/laptop to it and open `http://192.168.4.1` (or whatever address your client gets).
    Boards that were set up before the rename keep the Wi-Fi names saved in their settings (e.g. `ESP-32-HD`) until you change them in Settings or do a factory reset.
+   No home/hotspot network is configured by default. To have the board join your phone hotspot or shop Wi-Fi instead, enter it under **Settings → Station (STA) SSID & Password**; if that network is not around, the board falls back to its own access point. (Older firmware shipped with a built-in `ESP32-HD` / `1122334455` network; boards still carrying it forget it on the next boot.)
 3. Log in to the web UI with the same device password. You can set your own AP password and admin password under **Settings**.
 4. Tap **Search** (or **Display All**) to find modules on the bus, pick one, and start diagnosing.
 

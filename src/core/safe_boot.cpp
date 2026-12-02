@@ -99,6 +99,11 @@ void SafeBoot::startRecoveryMode() {
     preferences.end();
 
     storedStaSsid.trim();
+    // Never join the old built-in STA network (published password) a board may still have saved.
+    if (storedStaPass == "1122334455" && (storedStaSsid == "ESP32-HD" || storedStaSsid == "HD-Diag-ESP32")) {
+        storedStaSsid = "";
+        storedStaPass = "";
+    }
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);              // initialise the Wi-Fi driver BEFORE any disconnect (avoids ESP_ERR_WIFI_NOT_INIT)
     WiFi.setSleep(false);

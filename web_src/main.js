@@ -4988,7 +4988,7 @@ function handleSaveSettings(e) {
   e.preventDefault();
   const nodeName = (document.getElementById('cfg-device-name') || {}).value || 'HD Diag ESP32';
   const wifiMode = (document.getElementById('cfg-wifi-mode') || {}).value || 'STA';
-  const staSsid = (document.getElementById('cfg-sta-ssid') || {}).value || 'HD-Diag-ESP32';
+  const staSsid = (document.getElementById('cfg-sta-ssid') || {}).value || '';   // empty = no STA network
   // Password fields are write-only (the server never sends them back): blank means "keep the current one".
   const staPass = (document.getElementById('cfg-sta-pass') || {}).value || '';
   const apPass = (document.getElementById('cfg-ap-pass') || {}).value || '';

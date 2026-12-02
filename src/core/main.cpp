@@ -26,7 +26,7 @@
  *      an immediate transition into Safe Boot Rescue Mode.
  *
  * 3. Network Provisioning:
- *    - Default STA mode connects to SSID "HD-Diag-ESP32" (Password "1122334455").
+ *    - STA mode joins the home/hotspot network set in Settings (none by default)
  *    - Automatically falls back to Open Access Point "HD-Diag-ESP32" (192.168.4.1)
  *      if the station network is unreachable.
  * ============================================================================
@@ -144,7 +144,7 @@ void loadSettings() {
         preferences.putString("node_name", defaultName);
         preferences.putBool("ap_mode", DEFAULT_WIFI_MODE_AP); // false = STA default
         preferences.putString("ssid", DEFAULT_WIFI_SSID);      // "HD-Diag-ESP32"
-        preferences.putString("pass", DEFAULT_WIFI_PASS);      // "1122334455"
+        preferences.putString("pass", DEFAULT_WIFI_PASS);      // "" (no STA network by default)
         preferences.putString("ap_ssid", DEFAULT_AP_SSID);    // "HD-Diag-ESP32"
         preferences.putString("ap_pass", DEFAULT_AP_PASS);    // "" = use the per-device password (see device_secrets.h)
         preferences.putUInt("bitrate", DEFAULT_CAN_BITRATE);
@@ -172,6 +172,15 @@ void loadSettings() {
     settings.wifi_ap_mode = preferences.getBool("ap_mode", DEFAULT_WIFI_MODE_AP);
     String staSsid = preferences.getString("ssid", DEFAULT_WIFI_SSID);
     String staPass = preferences.getString("pass", DEFAULT_WIFI_PASS);
+    // Boards set up with an older firmware still carry the old built-in STA network and its published
+    // password. Forget it, so the device never joins a network anyone could host with those credentials.
+    if (staPass == "1122334455" && (staSsid == "ESP32-HD" || staSsid == "HD-Diag-ESP32")) {
+        Serial.printf("[NVS] Removing the old built-in STA network '%s' (published password) - set your own in Settings.\n",
+                      staSsid.c_str());
+        staSsid = ""; staPass = "";
+        preferences.putString("ssid", "");
+        preferences.putString("pass", "");
+    }
     String apSsid  = preferences.getString("ap_ssid", DEFAULT_AP_SSID);
     String apPass  = preferences.getString("ap_pass", DEFAULT_AP_PASS);
 
@@ -243,7 +252,10 @@ void initWiFiNetwork() {
     bool staSuccess = false;
 
     // 1. If configured for STA mode (default), attempt connection
-    if (!settings.wifi_ap_mode) {
+    if (!settings.wifi_ap_mode && settings.wifi_ssid[0] == '\0') {
+        Serial.println("[WIFI] No STA network configured - starting the access point.");
+    }
+    if (!settings.wifi_ap_mode && settings.wifi_ssid[0] != '\0') {
         WiFi.mode(WIFI_STA);
         WiFi.setAutoReconnect(true);
         WiFi.setSleep(false);

@@ -430,14 +430,14 @@
             <div class="field-item">
               <label>Default Wi-Fi Mode</label>
               <select id="cfg-wifi-mode" class="input-dark">
-                <option value="STA" selected>Station mode (default)</option>
+                <option value="STA" selected>Join the network below, else start the AP (default)</option>
                 <option value="AP">Access point (WPA2)</option>
               </select>
             </div>
             <div class="field-item">
               <label>Station (STA) SSID &amp; Password</label>
               <div class="input-duo">
-                <input type="text" id="cfg-sta-ssid" class="input-dark flex-1" value="HD-Diag-ESP32" placeholder="STA SSID">
+                <input type="text" id="cfg-sta-ssid" class="input-dark flex-1" value="" placeholder="Home Wi-Fi / hotspot (optional)">
                 <input type="password" id="cfg-sta-pass" class="input-dark flex-1" value="" autocomplete="new-password" placeholder="STA password (blank = unchanged)">
               </div>
             </div>
