@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * File     : web_src/main.js
- * Project  : ESP32 HD - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
+ * Project  : HD Diag ESP32 - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
  * Copyright: (c) 2026 Henzulea Daniel email: <zulea1@gmail.com>
  * License  : GNU General Public License v3.0 or later (GPL-3.0-or-later) - see LICENSE
  * Version  : @@FW_VERSION@@ (Build #@@FW_BUILD@@) - injected from src/config.h by build_web_ui.py
@@ -66,7 +66,7 @@ function hdShowLoginDialog(onSuccess) {
   ov.innerHTML =
     '<form id="hd-login-form" style="width:100%;max-width:340px;display:flex;flex-direction:column;gap:12px;' +
       'background:#151a21;border:1px solid rgba(255,255,255,0.12);border-radius:12px;padding:22px">' +
-      '<div style="font-weight:700;font-size:18px">ESP32-HD login</div>' +
+      '<div style="font-weight:700;font-size:18px">HD-Diag-ESP32 login</div>' +
       '<div style="opacity:0.8;font-size:13px;line-height:1.45">Enter the admin password. By default this is the ' +
         'device password printed on the USB serial console at every boot (the same as the Wi-Fi AP password).</div>' +
       '<input id="hd-login-pass" type="password" autocomplete="current-password" required ' +
@@ -4986,9 +4986,9 @@ function pinRead() {
 // (The seed/key pair store editor was removed - keys are now computed per module in firmware, <module>_algo.cpp.)
 function handleSaveSettings(e) {
   e.preventDefault();
-  const nodeName = (document.getElementById('cfg-device-name') || {}).value || 'ESP32 HD';
+  const nodeName = (document.getElementById('cfg-device-name') || {}).value || 'HD Diag ESP32';
   const wifiMode = (document.getElementById('cfg-wifi-mode') || {}).value || 'STA';
-  const staSsid = (document.getElementById('cfg-sta-ssid') || {}).value || 'ESP32-HD';
+  const staSsid = (document.getElementById('cfg-sta-ssid') || {}).value || 'HD-Diag-ESP32';
   // Password fields are write-only (the server never sends them back): blank means "keep the current one".
   const staPass = (document.getElementById('cfg-sta-pass') || {}).value || '';
   const apPass = (document.getElementById('cfg-ap-pass') || {}).value || '';
@@ -4997,7 +4997,7 @@ function handleSaveSettings(e) {
   for (const [label, v] of [['AP password', apPass], ['Admin password', adminPass]]) {
     if (v && (v.length < 8 || v.length > 63)) { alert(label + ' must be 8-63 characters.'); return false; }
   }
-  const apSsid = (document.getElementById('cfg-ap-ssid') || {}).value || 'ESP-32-HD';
+  const apSsid = (document.getElementById('cfg-ap-ssid') || {}).value || 'HD-Diag-ESP32';
   const bitrate = (document.getElementById('cfg-can-bitrate') || {}).value || '500000';
   const canChip = (document.getElementById('cfg-can-chip') || {}).value || 'tja1043';
   const canTxPin = (document.getElementById('cfg-can-tx-pin') || {}).value;

@@ -14,7 +14,7 @@
 // we are currently booted from.
 //
 // Checks: ota_0 exists, we are not running from ota_0 (no self-overwrite),
-// firmware magic byte (0xE9), the ESP32-HD main-app marker string (see
+// firmware magic byte (0xE9), the HD-Diag-ESP32 main-app marker string (see
 // ESP32HD_MAIN_APP_IMAGE_MARKER in main.cpp - rejects the safe-boot image and
 // unrelated firmware), esp_ota_begin/write/end results, and sets the
 // boot partition to ota_0 on success. Aborts cleanly on any failure and
@@ -127,7 +127,7 @@ static inline void feed(HTTPUpload &upload, const char *logTag) {
         if (!otaMarkerFound) {
             otaUploadFailed = true; otaFailureReason = "not_esp32_hd_app_image";
             esp_ota_abort(otaHandle); otaUploadStarted = false;
-            Serial.printf("[%s] Rejected: image is not an ESP32-HD main app (marker not found - wrong .bin, "
+            Serial.printf("[%s] Rejected: image is not an HD-Diag-ESP32 main app (marker not found - wrong .bin, "
                           "e.g. the safe-boot firmware or another project?).\n", logTag);
             return;
         }

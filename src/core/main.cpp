@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * File      : src/core/main.cpp
- * Project   : ESP32 HD - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
+ * Project   : HD Diag ESP32 - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
  * Copyright : (c) 2026 Henzulea Daniel email: <zulea1@gmail.com>
  * License   : GNU General Public License v3.0 or later (GPL-3.0-or-later) - see LICENSE
  * Version   : see FIRMWARE_VERSION_STR / FIRMWARE_BUILD_NUM_STR in src/config.h
@@ -26,8 +26,8 @@
  *      an immediate transition into Safe Boot Rescue Mode.
  *
  * 3. Network Provisioning:
- *    - Default STA mode connects to SSID "ESP32-HD" (Password "1122334455").
- *    - Automatically falls back to Open Access Point "ESP-32-HD" (192.168.4.1)
+ *    - Default STA mode connects to SSID "HD-Diag-ESP32" (Password "1122334455").
+ *    - Automatically falls back to Open Access Point "HD-Diag-ESP32" (192.168.4.1)
  *      if the station network is unreachable.
  * ============================================================================
  */
@@ -56,7 +56,7 @@ SET_LOOP_TASK_STACK_SIZE(16384);
 #endif
 
 // Image marker checked by the safe-boot updater (ota_helper.h) before it accepts an upload into ota_0:
-// only images containing this string are treated as ESP32-HD main apps. It is referenced in setup() so
+// only images containing this string are treated as HD-Diag-ESP32 main apps. It is referenced in setup() so
 // the linker's --gc-sections never drops it. Keep in sync with OTA_MARKER_XOR in ota_helper.h.
 extern "C" __attribute__((used)) const char ESP32HD_MAIN_APP_IMAGE_MARKER[] = "@ESP32HD-MAIN-APP-IMAGE-V1";
 
@@ -120,7 +120,7 @@ void loadSettings() {
     snprintf(
         defaultName,
         sizeof(defaultName),
-        "ESP32 HD [%02X:%02X:%02X:%02X:%02X:%02X]",
+        "HD Diag ESP32 [%02X:%02X:%02X:%02X:%02X:%02X]",
         (uint8_t)(efuseMac >> 0),
         (uint8_t)(efuseMac >> 8),
         (uint8_t)(efuseMac >> 16),
@@ -143,9 +143,9 @@ void loadSettings() {
         preferences.clear();
         preferences.putString("node_name", defaultName);
         preferences.putBool("ap_mode", DEFAULT_WIFI_MODE_AP); // false = STA default
-        preferences.putString("ssid", DEFAULT_WIFI_SSID);      // "ESP32-HD"
+        preferences.putString("ssid", DEFAULT_WIFI_SSID);      // "HD-Diag-ESP32"
         preferences.putString("pass", DEFAULT_WIFI_PASS);      // "1122334455"
-        preferences.putString("ap_ssid", DEFAULT_AP_SSID);    // "ESP-32-HD"
+        preferences.putString("ap_ssid", DEFAULT_AP_SSID);    // "HD-Diag-ESP32"
         preferences.putString("ap_pass", DEFAULT_AP_PASS);    // "" = use the per-device password (see device_secrets.h)
         preferences.putUInt("bitrate", DEFAULT_CAN_BITRATE);
         // Freshly-initialized NVS (truly first boot, or right after a Safe Boot full factory

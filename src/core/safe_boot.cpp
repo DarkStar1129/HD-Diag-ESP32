@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * File     : src/core/safe_boot.cpp
- * Project  : ESP32 HD - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
+ * Project  : HD Diag ESP32 - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
  * Copyright: (c) 2026 Henzulea Daniel email: <zulea1@gmail.com>
  * License  : GNU General Public License v3.0 or later (GPL-3.0-or-later) - see LICENSE
  * Version   : see FIRMWARE_VERSION_STR / FIRMWARE_BUILD_NUM_STR in src/config.h
@@ -15,8 +15,8 @@
  *     left uninitialized in Safe Boot so bus interrupts cannot disrupt flash
  *     writes during emergency `.bin` OTA updates.
  *   - Dual-Stage Network Bring-Up:
- *     Stage 1 attempts to connect to the stored Station Wi-Fi (`ESP32-HD`).
- *     Stage 2 falls back to an open rescue Access Point (`ESP-32-HD` at
+ *     Stage 1 attempts to connect to the stored Station Wi-Fi (`HD-Diag-ESP32`).
+ *     Stage 2 falls back to an open rescue Access Point (`HD-Diag-ESP32` at
  *     `192.168.4.1`) if STA fails within 8 seconds.
  * ============================================================================
  */
@@ -166,7 +166,7 @@ void SafeBoot::startRecoveryMode() {
     String portalIp = safeBootInApMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
 
     Serial.println("==============================================================");
-    Serial.printf("[SAFEBOOT] ESP32 HD Recovery Portal Active at http://%s/\n", portalIp.c_str());
+    Serial.printf("[SAFEBOOT] HD Diag ESP32 Recovery Portal Active at http://%s/\n", portalIp.c_str());
     Serial.println("==============================================================");
 
     // Auth: the portal page itself is public; every action needs a login (same admin password as the main app).

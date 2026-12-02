@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * File     : src/core/web_server.h
- * Project  : ESP32 HD - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
+ * Project  : HD Diag ESP32 - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
  * Copyright: (c) 2026 Henzulea Daniel email: <zulea1@gmail.com>
  * License  : GNU General Public License v3.0 or later (GPL-3.0-or-later) - see LICENSE
  * Version   : see FIRMWARE_VERSION_STR / FIRMWARE_BUILD_NUM_STR in src/config.h

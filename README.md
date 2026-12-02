@@ -1,8 +1,10 @@
-# ESP32-HD
+# HD-Diag-ESP32
 
 **An open-source UDS/CAN diagnostic service tester for Harley-Davidson motorcycles — full dealer-tool-grade diagnostics, on a $10 microcontroller.**
 
-ESP32-HD talks native **UDS (ISO 14229)** over **CAN-TP (ISO 15765-2)**, directly on the bike's 500 kbps HS-CAN bus, to every module HD puts on it: ECM, ABS, BCM, SCM, SPDO, RAD, and the handlebar control modules. No laptop, no dongle, no subscription — just an ESP32, a CAN transceiver, and a browser.
+HD-Diag-ESP32 talks native **UDS (ISO 14229)** over **CAN-TP (ISO 15765-2)**, directly on the bike's 500 kbps HS-CAN bus, to every module HD puts on it: ECM, ABS, BCM, SCM, SPDO, RAD, and the handlebar control modules. No laptop, no dongle, no subscription — just an ESP32, a CAN transceiver, and a browser.
+
+> Formerly named **ESP32-HD**. Not affiliated with, endorsed by, or sponsored by Harley-Davidson; "Harley-Davidson" and "HD" are used only to describe which motorcycles this tool works with, and the trademarks belong to their owner.
 
 > ⚠️ **This talks to live vehicle control modules and can command real actuators (ABS pump/valves, relays, fuel pump).** Read the [Safety](#safety) section before connecting it to a running vehicle.
 
@@ -10,7 +12,7 @@ ESP32-HD talks native **UDS (ISO 14229)** over **CAN-TP (ISO 15765-2)**, directl
 
 ## Why
 
-Factory and aftermarket HD scan tools are expensive, licensed, and closed. ESP32-HD is the opposite on every axis: it's a few dollars of hardware, the full firmware and web UI source are published under the GPL, and it runs as a self-hosted Wi-Fi access point — connect any phone or laptop to it and open a browser, no app install required.
+Factory and aftermarket HD scan tools are expensive, licensed, and closed. HD-Diag-ESP32 is the opposite on every axis: it's a few dollars of hardware, the full firmware and web UI source are published under the GPL, and it runs as a self-hosted Wi-Fi access point — connect any phone or laptop to it and open a browser, no app install required.
 
 ## Features
 
@@ -79,7 +81,7 @@ Built with [PlatformIO](https://platformio.org/).
 
 ```bash
 git clone <this-repo>
-cd esp32-hd
+cd HD-Diag-ESP32
 pio run -e esp32_hd -t upload      # build + flash the full diagnostic app over USB
 ```
 
@@ -108,7 +110,8 @@ pio run -e flash_full -t fullflash --upload-port COM5           # Windows, if au
    [SEC] Device password : xxxxxxxxxxxx
    ```
    This random password is generated on the very first boot and is unique to your board. Write it down.
-2. The board starts a WPA2 Wi-Fi access point (`ESP-32-HD` by default) secured with that password. Connect your phone/laptop to it and open `http://192.168.4.1` (or whatever address your client gets).
+2. The board starts a WPA2 Wi-Fi access point (`HD-Diag-ESP32` by default) secured with that password. Connect your phone/laptop to it and open `http://192.168.4.1` (or whatever address your client gets).
+   Boards that were set up before the rename keep the Wi-Fi names saved in their settings (e.g. `ESP-32-HD`) until you change them in Settings or do a factory reset.
 3. Log in to the web UI with the same device password. You can set your own AP password and admin password under **Settings**.
 4. Tap **Search** (or **Display All**) to find modules on the bus, pick one, and start diagnosing.
 
@@ -119,7 +122,7 @@ Every action in the web UI (and in the safe-boot recovery portal) requires a log
 - **Device password**: generated once per board, stored in NVS, printed on the serial console at every boot. It is the default Wi-Fi AP password, the safe-boot rescue AP password and the default admin password. A settings **factory reset keeps it**; only a full chip erase (`pio run -e flash_full -t fullflash`) generates a new one.
 - **Admin password**: optional, set in Settings. A factory reset clears it (back to the device password).
 - Sessions are kept in RAM (a reboot logs you out); 5 wrong passwords lock the login for 30 seconds.
-- The safe-boot updater only accepts ESP32-HD main-app images (it checks for a marker string in the `.bin`), so the safe-boot image or another project's firmware is rejected.
+- The safe-boot updater only accepts HD-Diag-ESP32 main-app images (it checks for a marker string in the `.bin`), so the safe-boot image or another project's firmware is rejected.
 
 ## Development
 

@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * File     : src/core/web_server.cpp
- * Project  : ESP32 HD - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
+ * Project  : HD Diag ESP32 - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
  * Copyright: (c) 2026 Henzulea Daniel email: <zulea1@gmail.com>
  * License  : GNU General Public License v3.0 or later (GPL-3.0-or-later) - see LICENSE
  * Version   : see FIRMWARE_VERSION_STR / FIRMWARE_BUILD_NUM_STR in src/config.h
@@ -3004,8 +3004,8 @@ void MainWebServer::init() {
     onApi("/api/config", HTTP_POST, []() {
         Serial.println("[WEB] POST /api/config -> Validating and updating NVS configuration...");
         // ---- validate first, write only if everything is acceptable ----
-        if (server.hasArg("node_name") && (server.arg("node_name").length() < 1 || server.arg("node_name").length() > 31)) {
-            server.send(400, "application/json", "{\"ok\":false,\"error\":\"node_name length 1..31\"}"); return;
+        if (server.hasArg("node_name") && (server.arg("node_name").length() < 1 || server.arg("node_name").length() > 47)) {   // settings.node_name holds 47 + NUL
+            server.send(400, "application/json", "{\"ok\":false,\"error\":\"node_name length 1..47\"}"); return;
         }
         if (server.hasArg("ap_ssid") && (server.arg("ap_ssid").length() < 1 || server.arg("ap_ssid").length() > 32)) {
             server.send(400, "application/json", "{\"ok\":false,\"error\":\"ap_ssid length 1..32\"}"); return;
