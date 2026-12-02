@@ -130,7 +130,7 @@ This is the bike's own native 6-pin connector (not an OBD-II port) — usually a
 - **Browser flasher:** open https://darkstar1129.github.io/HD-Diag-ESP32/ in Chrome or Edge on a computer, plug the ESP32 in over USB and click **Install**. Tick *Erase device* for a new board.
 - **Release files:** every [release](https://github.com/DarkStar1129/HD-Diag-ESP32/releases) has the `.bin` files: `hd-diag-esp32-app.bin` to update an existing board from the web UI's firmware update button (settings are kept), and `hd-diag-esp32-full-NEW-BOARDS-ONLY.bin` for `esptool.py --chip esp32 write_flash 0x0 ...` on a blank chip.
 
-Releases and the flasher page are published by `.github/workflows/release.yml` when a version tag is pushed (for example `git tag v12.14 && git push origin v12.14`).
+Releases and the flasher page are published by `.github/workflows/release.yml` when a version tag is pushed. Tags follow the firmware's version and build in `src/core/config.h` (`FIRMWARE_VERSION_STR` / `FIRMWARE_BUILD_NUM_STR`): v12 build 14 is tag `v12.14`.
 
 ## Building & flashing
 
