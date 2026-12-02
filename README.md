@@ -4,7 +4,9 @@
 
 HD-Diag-ESP32 talks native **UDS (ISO 14229)** over **CAN-TP (ISO 15765-2)**, directly on the bike's 500 kbps HS-CAN bus, to every module HD puts on it: ECM, ABS, BCM, SCM, SPDO, RAD, and the handlebar control modules. No laptop, no dongle, no subscription — just an ESP32, a CAN transceiver, and a browser.
 
-> Formerly named **ESP32-HD**. Not affiliated with, endorsed by, or sponsored by Harley-Davidson; "Harley-Davidson" and "HD" are used only to describe which motorcycles this tool works with, and the trademarks belong to their owner.
+> Inspired heavily by: https://github.com/zulea1/ESP32-HD with additional updates, security safe guards, and select feature improvements.
+
+> Not affiliated with, endorsed by, or sponsored by Harley-Davidson; "Harley-Davidson" and "HD" are used only to describe which motorcycles this tool works with, and the trademarks belong to their owner.
 
 > ⚠️ **This talks to live vehicle control modules and can command real actuators (ABS pump/valves, relays, fuel pump).** Read the [Safety](#safety) section before connecting it to a running vehicle.
 
