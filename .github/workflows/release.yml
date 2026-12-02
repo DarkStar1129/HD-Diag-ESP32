@@ -1,11 +1,14 @@
 name: Release
 
 # Push a tag like v12.14 to build both firmwares, publish a GitHub Release with the .bin files, and
-# update the browser flasher on GitHub Pages. "Run workflow" (manual) only builds and checks the files.
+# update the browser flasher on GitHub Pages. Manual runs and pull requests only build and check the files.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+  # Check the release build (not publish) when the workflow or the flasher page changes.
+  pull_request:
+    paths: [".github/workflows/release.yml", "flasher/**"]
 
 permissions:
   contents: read
