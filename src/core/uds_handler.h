@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * File      : src/core/uds_handler.h
- * Project   : ESP32 HD - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
+ * Project   : HD Diag ESP32 - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
  * Copyright : (c) 2026 Henzulea Daniel email: <zulea1@gmail.com>
  * License   : GNU General Public License v3.0 or later (GPL-3.0-or-later) - see LICENSE
  * Version   : see FIRMWARE_VERSION_STR / FIRMWARE_BUILD_NUM_STR in src/config.h
@@ -37,6 +37,10 @@
  * @brief Tracks an active UDS request/response transaction across Core 0
  *        (CAN RX worker) and Core 1 (HTTP/WebSocket server). Protected by `udsMux`.
  */
+// Largest reassembled ISO-TP response kept (ISO 15765-2 allows up to 4095). 256 B fits e.g. 63 DTC records of a
+// 0x19 02 response. Longer responses are cut to this size and flagged with UdsPendingTransaction::truncated.
+#define UDS_MAX_PAYLOAD 256
+
 struct UdsPendingTransaction {
     bool     pending;
     bool     completed;
@@ -55,7 +59,8 @@ struct UdsPendingTransaction {
     uint16_t collected_len;
     uint8_t  cf_count;
     uint8_t  expected_sn;
-    uint8_t  full_payload[128];
+    uint8_t  full_payload[UDS_MAX_PAYLOAD];
+    bool     truncated;      // the ECU announced more than UDS_MAX_PAYLOAD bytes; only the first UDS_MAX_PAYLOAD were kept
     char     ascii_payload[248];
     char     decoded[320];
 };
@@ -82,6 +87,7 @@ struct ActuatorOutputResult {
     bool     is_negative;       // true if ECU replied with 0x7F Negative Response (NRC)
     bool     rpm_interlock;     // true if blocked by Engine Safety Interlock (RPM > 0)
     bool     speed_interlock;   // true if blocked by ABS Wheel Speed Safety Interlock (km/h > 0)
+    bool     speed_unknown;     // true if blocked because neither ABS nor ECM reported a speed (operator must confirm)
     uint8_t  nrc;               // UDS Negative Response Code (e.g. 0x22 ConditionsNotCorrect)
     uint16_t did;               // Actuator DID (0x0501..0x0506, 0x0530, 0x0540)
     uint8_t  requested_state;   // 1 = ON/Pulse, 0 = OFF, 2 = ReturnControlToECU (0x00)
@@ -297,7 +303,16 @@ public:
     static void setAbsOutputsPageActive(bool isActive);
     static bool isAbsOutputsPageActive();
     static bool controlActuatorOutput(uint32_t targetModuleId, uint16_t did, uint8_t desiredState, ActuatorOutputResult &outputResult, uint32_t timeoutMs = 550);
-    static bool controlAbsActuatorOutput(uint16_t did, uint8_t desiredState, ActuatorOutputResult &outputResult, uint32_t timeoutMs = 550);
+    // allowUnknownSpeed: the operator confirmed the "wheel speed could not be read" warning (see speed_unknown).
+    static bool controlAbsActuatorOutput(uint16_t did, uint8_t desiredState, ActuatorOutputResult &outputResult, uint32_t timeoutMs = 550,
+                                         bool allowUnknownSpeed = false);
+
+    /**
+     * @brief Reads the current wheel/vehicle speed for an actuator safety check: ABS DID 0x0200 first, then the
+     *        ECM's vehicle speed. Fresh reads, never cached values.
+     * @return true if at least one module answered (maxSpeedKmh = highest reported speed); false if neither did.
+     */
+    static bool readSpeedForInterlock(float &maxSpeedKmh, uint32_t timeoutMs = 350);
     static bool serviceActuatorTimers(uint16_t &outputResetDid, uint32_t &outputTargetModuleId, char *outputTxHexBuffer, size_t maxTxHexLength);
     static void cleanupAllActuatorOutputs(uint32_t targetModuleId = 0x7E0);
     static void cleanupAbsActuatorOutputs();

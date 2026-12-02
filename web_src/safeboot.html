@@ -2,7 +2,7 @@
 <!--
   ============================================================================
   File     : web_src/safeboot.html
-  Project  : ESP32 HD - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
+  Project  : HD Diag ESP32 - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
   Copyright: (c) 2026 Henzulea Daniel email: <zulea1@gmail.com>
   License  : GNU General Public License v3.0 or later (GPL-3.0-or-later) - see LICENSE
   Version  : @@FW_VERSION@@ (Build #@@FW_BUILD@@) - injected from src/config.h by build_web_ui.py
@@ -428,13 +428,13 @@
       <div class="header-left">
         <div>
           <div class="title-badges">
-            <h2>ESP32 HD Safe Boot</h2>
+            <h2>HD Diag ESP32 Safe Boot</h2>
             <span class="badge badge-orange">RECOVERY PORTAL</span>
             <span class="badge badge-dark" id="sb-fw-badge">FW: @@FW_VERSION@@ (Build #@@FW_BUILD@@)</span>
             <span class="badge badge-dark" id="sb-app-badge">App Flash: 38.4% (0.76 / 1.94 MB)</span>
           </div>
           <div class="header-sub">
-            Node: <span id="sb-hdr-node">ESP32-HD</span> &middot; Force Safe Boot: GPIO 4 LOW &middot; URL: <span id="sb-hdr-url">http://192.168.4.1/</span>
+            Node: <span id="sb-hdr-node">HD-Diag-ESP32</span> &middot; Force Safe Boot: GPIO 4 LOW &middot; URL: <span id="sb-hdr-url">http://192.168.4.1/</span>
           </div>
         </div>
       </div>
@@ -478,7 +478,7 @@
             <span>NETWORK &amp; SSID</span>
           </div>
           <div class="diag-val" id="sb-ip">192.168.4.1</div>
-          <div class="diag-sub1">SSID: <strong id="sb-ssid">ESP32-HD</strong></div>
+          <div class="diag-sub1">SSID: <strong id="sb-ssid">HD-Diag-ESP32</strong></div>
           <div class="diag-sub2" id="sb-wifi-mode">Station (STA) &middot; -42 dBm</div>
         </div>
 
@@ -520,10 +520,10 @@
             <svg class="icon text-orange" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
             <span>Stored NVS Configuration &amp; Hardware Pinout Overview</span>
           </div>
-          <span class="badge badge-dark" id="sb-node-badge">ESP32-HD</span>
+          <span class="badge badge-dark" id="sb-node-badge">HD-Diag-ESP32</span>
         </div>
         <div class="pinout-grid">
-          <div class="pinout-item"><span class="lbl">Configured SSID:</span><span class="val" id="sb-nvs-ssid">ESP32-HD</span></div>
+          <div class="pinout-item"><span class="lbl">Configured SSID:</span><span class="val" id="sb-nvs-ssid">HD-Diag-ESP32</span></div>
           <div class="pinout-item"><span class="lbl">CAN TX / RX:</span><span class="val">GPIO 22 / GPIO 21</span></div>
           <div class="pinout-item"><span class="lbl">TJA1043 STB / EN:</span><span class="val">GPIO 19 / GPIO 18</span></div>
           <div class="pinout-item"><span class="lbl">TJA1043 ERR / LED:</span><span class="val">GPIO 33 / GPIO 2</span></div>
@@ -618,7 +618,7 @@
               <span>3. Exit Safe Boot &amp; Normal Reboot</span>
             </div>
             <p class="section-desc" style="margin-bottom:0; margin-top:4px;">
-              Clear temporary safe flags and boot into the normal ESP32 HD Diagnostic Tester application.
+              Clear temporary safe flags and boot into the normal HD Diag ESP32 Diagnostic Tester application.
             </p>
           </div>
           <button type="button" class="btn btn-primary" id="sb-btn-reboot" onclick="executeNormalReboot()">
@@ -630,12 +630,100 @@
     </div>
 
     <div class="rescue-footer">
-      <span>ESP32 HD Safe Boot Recovery &middot; Force Trigger: GPIO 4 LOW</span>
+      <span>HD Diag ESP32 Safe Boot Recovery &middot; Force Trigger: GPIO 4 LOW</span>
       <span class="mono" style="color:#ff6600;font-weight:800;">(c) 2026 Henzulea Daniel email: zulea1@gmail.com &middot; v@@FW_VERSION@@ #@@FW_BUILD@@</span>
     </div>
   </div>
 
   <script>
+// ----------------------------------------------------------------------------
+// Login + session token (see src/core/web_auth.h). Every same-origin request
+// carries the token in the X-Auth-Token header; a 401 opens the login dialog
+// and the request is retried once the user has logged in. The password is the
+// device password printed on the USB serial console at boot, unless an admin
+// password was set in Settings.
+// NOTE: the same block is duplicated in web_src/main.js - keep both in sync.
+// ----------------------------------------------------------------------------
+const hdAuth = {
+  token: (() => { try { return sessionStorage.getItem('hdAuthToken') || ''; } catch (e) { return ''; } })(),
+  pending: null,
+  onLogin: [],
+  setToken(t) {
+    this.token = t || '';
+    try { if (t) sessionStorage.setItem('hdAuthToken', t); else sessionStorage.removeItem('hdAuthToken'); } catch (e) {}
+  },
+  // Resolves once the user has logged in (one dialog shared by every request that got a 401).
+  login() {
+    if (!this.pending) {
+      this.pending = new Promise(resolve => hdShowLoginDialog(resolve)).then(() => {
+        this.pending = null;
+        this.onLogin.forEach(fn => { try { fn(); } catch (e) {} });
+      });
+    }
+    return this.pending;
+  }
+};
+const hdNativeFetch = window.fetch.bind(window);
+window.fetch = async function (input, init) {
+  const url = typeof input === 'string' ? input : ((input && input.url) || '');
+  const sameOrigin = url.startsWith('/') && !url.startsWith('//');
+  if (!sameOrigin || url.startsWith('/api/login')) return hdNativeFetch(input, init);
+  const opts = Object.assign({}, init || {});
+  const noPrompt = !!opts.hdNoAuthPrompt;   // caller handles 401 itself
+  delete opts.hdNoAuthPrompt;
+  let sentToken = '';
+  const send = () => {
+    const headers = new Headers(opts.headers || {});
+    sentToken = hdAuth.token;
+    if (sentToken) headers.set('X-Auth-Token', sentToken);
+    return hdNativeFetch(input, Object.assign({}, opts, { headers }));
+  };
+  const resp = await send();
+  if (resp.status !== 401 || noPrompt) return resp;
+  if (hdAuth.token === sentToken) hdAuth.setToken('');   // don't drop a token from a login that happened meanwhile
+  await hdAuth.login();
+  return send();
+};
+function hdShowLoginDialog(onSuccess) {
+  let ov = document.getElementById('hd-login-overlay');
+  if (ov) ov.remove();
+  ov = document.createElement('div');
+  ov.id = 'hd-login-overlay';
+  ov.setAttribute('style', 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;' +
+    'padding:16px;background:rgba(8,10,14,0.94);color:#e8edf2;font-family:inherit');
+  ov.innerHTML =
+    '<form id="hd-login-form" style="width:100%;max-width:340px;display:flex;flex-direction:column;gap:12px;' +
+      'background:#151a21;border:1px solid rgba(255,255,255,0.12);border-radius:12px;padding:22px">' +
+      '<div style="font-weight:700;font-size:18px">HD-Diag-ESP32 login</div>' +
+      '<div style="opacity:0.8;font-size:13px;line-height:1.45">Enter the admin password. By default this is the ' +
+        'device password printed on the USB serial console at every boot (the same as the Wi-Fi AP password).</div>' +
+      '<input id="hd-login-pass" type="password" autocomplete="current-password" required ' +
+        'style="padding:10px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:#0d1117;color:#e8edf2;font-size:15px">' +
+      '<div id="hd-login-err" style="color:#ff6b6b;font-size:13px;min-height:1em"></div>' +
+      '<button type="submit" style="padding:10px;border:0;border-radius:8px;background:#ff8a00;color:#111;font-weight:700;font-size:15px;cursor:pointer">Log in</button>' +
+    '</form>';
+  document.body.appendChild(ov);
+  const pass = document.getElementById('hd-login-pass');
+  const err = document.getElementById('hd-login-err');
+  pass.focus();
+  document.getElementById('hd-login-form').onsubmit = (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    hdNativeFetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'password=' + encodeURIComponent(pass.value)
+    })
+      .then(r => r.json().catch(() => ({})).then(j => ({ status: r.status, j })))
+      .then(({ status, j }) => {
+        if (j && j.ok && j.token) { hdAuth.setToken(j.token); ov.remove(); onSuccess(); return; }
+        err.textContent = status === 429 ? 'Too many attempts - wait 30 seconds and try again.' : 'Wrong password.';
+        pass.select();
+      })
+      .catch(() => { err.textContent = 'Device not reachable - check the Wi-Fi connection.'; });
+  };
+}
+
     let sbFile = null;
     let toastTimer = null;
 
@@ -675,7 +763,7 @@
             document.getElementById('sb-nvs-ssid').innerText = d.nvs_ssid;
           }
           if (d.wifi_mode) {
-            const rssiTxt = d.ap_mode ? 'Open AP (No Pass)' : (d.rssi + ' dBm');
+            const rssiTxt = d.ap_mode ? 'Rescue AP (WPA2, device password)' : (d.rssi + ' dBm');
             document.getElementById('sb-wifi-mode').innerText = d.wifi_mode + ' · ' + rssiTxt;
           }
           if (d.heap !== undefined) {
@@ -765,6 +853,7 @@
       fd.append('update', sbFile);
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/update', true);
+      if (hdAuth.token) xhr.setRequestHeader('X-Auth-Token', hdAuth.token);
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable) {
           const pct = Math.round((e.loaded / e.total) * 100);
@@ -783,6 +872,11 @@
       };
       xhr.onload = () => {
         if (xhr.status === 200) { flashedOverlay(); return; }
+        if (xhr.status === 401) {   // session expired: log in again, then re-send the image
+          hdAuth.setToken('');
+          hdAuth.login().then(() => { btn.disabled = false; startSafeOta(); });
+          return;
+        }
         // Non-200: show the HTTP status + the real reason the firmware reported (bad image, write/end failed, ...).
         // A 413 or a non-JSON body means a reverse proxy rejected the upload before it reached the device.
         let reason = '';

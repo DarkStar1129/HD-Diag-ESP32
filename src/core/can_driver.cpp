@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * File      : src/core/can_driver.cpp
- * Project   : ESP32 HD - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
+ * Project   : HD Diag ESP32 - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
  * Copyright : (c) 2026 Henzulea Daniel email: <zulea1@gmail.com>
  * License   : GNU General Public License v3.0 or later (GPL-3.0-or-later) - see LICENSE
  * Version   : see FIRMWARE_VERSION_STR / FIRMWARE_BUILD_NUM_STR in src/config.h
@@ -41,7 +41,9 @@
 static uint32_t currentBusBitrate          = DEFAULT_CAN_BITRATE;
 static uint32_t activityLedOffDeadlineMillis = 0;
 static bool     hardwareFilterEnabled      = true; // Default ON after reboot (UDS IDs 0x7C0..0x7FF - see HD_TWAI_FILTER_LO/HI)
-static SemaphoreHandle_t canTxMutex        = NULL;
+static SemaphoreHandle_t canTxMutex        = NULL;   // serializes transmit, bus-off recovery and driver re-install
+static SemaphoreHandle_t canRxMutex        = NULL;   // held while receiveBurst() is inside twai_receive()
+static volatile bool     driverInstalled   = false;  // false while setHardwareFilter() re-installs the driver
 
 /**
  * @brief Returns the ESP-IDF TWAI timing configuration structure for the
@@ -88,6 +90,9 @@ bool CanDriver::init(uint32_t canBusBitrate) {
 
     if (canTxMutex == NULL) {
         canTxMutex = xSemaphoreCreateMutex();
+    }
+    if (canRxMutex == NULL) {
+        canRxMutex = xSemaphoreCreateMutex();
     }
 
     metrics.tja_sleeping = false;
@@ -149,6 +154,7 @@ bool CanDriver::init(uint32_t canBusBitrate) {
         return false;
     }
 
+    driverInstalled = true;
     metrics.twai_state = 1; // RUNNING
     Serial.printf("[CAN] TWAI Controller Started @ %u bps | TX=GPIO%d, RX=GPIO%d | RX_Queue=128, TX_Queue=64 | HW Filter: ON (0x7C0-0x7FF)\n",
                   canBusBitrate, settings.can_tx_pin, settings.can_rx_pin);
@@ -156,9 +162,15 @@ bool CanDriver::init(uint32_t canBusBitrate) {
 }
 
 bool CanDriver::transmit(uint32_t canIdentifier, bool isExtendedFrame, bool isRemoteFrame, uint8_t dataLengthCode, const uint8_t *frameDataBytes) {
-    bool transmitMutexLockAcquired = false;
-    if (canTxMutex != NULL) {
-        transmitMutexLockAcquired = (xSemaphoreTake(canTxMutex, pdMS_TO_TICKS(100)) == pdTRUE);
+    // Never transmit without the lock: another task may be in the middle of bus-off recovery or re-installing
+    // the driver (setHardwareFilter). Failing is safer than racing - callers already handle a failed transmit.
+    if (canTxMutex == NULL || xSemaphoreTake(canTxMutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+        Serial.printf("[CAN] ERROR: TX lock busy for 100 ms - frame 0x%03lX not sent.\n", (unsigned long)canIdentifier);
+        return false;
+    }
+    if (!driverInstalled) {
+        xSemaphoreGive(canTxMutex);
+        return false;
     }
 
     // Wake TJA1043 immediately if currently in Standby Sleep Mode
@@ -209,9 +221,7 @@ bool CanDriver::transmit(uint32_t canIdentifier, bool isExtendedFrame, bool isRe
         }
     }
 
-    if (transmitMutexLockAcquired) {
-        xSemaphoreGive(canTxMutex);
-    }
+    xSemaphoreGive(canTxMutex);
 
     if (transmitResult == ESP_OK) {
         uint32_t currentMillis = millis();
@@ -235,6 +245,13 @@ size_t CanDriver::receiveBurst(twai_message_t *receivedFrameBuffer, size_t maxim
     TickType_t initialWaitTicks = (timeoutMilliseconds == 0) ? 0 : pdMS_TO_TICKS(timeoutMilliseconds);
     bool isFirstReceiveAttempt = true;
 
+    // Hold the RX lock while inside twai_receive() so setHardwareFilter() cannot uninstall the driver (and free
+    // its RX queue) underneath us. If a re-install is in progress, report "no frames" and let the caller retry.
+    if (canRxMutex == NULL || !driverInstalled || xSemaphoreTake(canRxMutex, initialWaitTicks + 1) != pdTRUE) {
+        return 0;
+    }
+    if (!driverInstalled) { xSemaphoreGive(canRxMutex); return 0; }
+
     while (receivedFrameCount < maximumFrameCount) {
         TickType_t receiveWaitTicks = isFirstReceiveAttempt ? initialWaitTicks : 0;
         isFirstReceiveAttempt = false;
@@ -252,6 +269,7 @@ size_t CanDriver::receiveBurst(twai_message_t *receivedFrameBuffer, size_t maxim
             break; // Hardware FIFO is now completely empty
         }
     }
+    xSemaphoreGive(canRxMutex);
 
     if (receivedFrameCount > 0) {
         uint32_t currentMillis = millis();
@@ -267,9 +285,21 @@ size_t CanDriver::receiveBurst(twai_message_t *receivedFrameBuffer, size_t maxim
 }
 
 bool CanDriver::setHardwareFilter(bool enableHardwareFilter, uint32_t filterAcceptanceCode, uint32_t filterAcceptanceMask, bool isExtendedFrame) {
-    hardwareFilterEnabled = enableHardwareFilter;
     Serial.printf("[CAN] Reconfiguring SJA1000 HW Acceptance Filter: Enable=%s, Code=0x%X, Mask=0x%X\n",
                   enableHardwareFilter ? "ON" : "OFF", filterAcceptanceCode, filterAcceptanceMask);
+    // Stop every other user of the driver first: TX/recovery (canTxMutex) and RX (canRxMutex). Uninstalling
+    // while another task is inside twai_transmit()/twai_receive() would free queues it is still using.
+    if (xSemaphoreTake(canTxMutex, pdMS_TO_TICKS(1000)) != pdTRUE) {
+        Serial.println("[CAN] ERROR: filter change aborted - TX lock busy.");
+        return false;
+    }
+    if (xSemaphoreTake(canRxMutex, pdMS_TO_TICKS(1000)) != pdTRUE) {
+        xSemaphoreGive(canTxMutex);
+        Serial.println("[CAN] ERROR: filter change aborted - RX lock busy.");
+        return false;
+    }
+    hardwareFilterEnabled = enableHardwareFilter;
+    driverInstalled = false;
     twai_stop();
     twai_driver_uninstall();
 
@@ -295,9 +325,16 @@ bool CanDriver::setHardwareFilter(bool enableHardwareFilter, uint32_t filterAcce
         }
     }
 
-    if (twai_driver_install(&twaiGeneralConfig, &twaiTimingConfig, &twaiFilterConfig) != ESP_OK) return false;
-    if (twai_start() != ESP_OK) return false;
-    return true;
+    bool ok = (twai_driver_install(&twaiGeneralConfig, &twaiTimingConfig, &twaiFilterConfig) == ESP_OK);
+    if (ok) {
+        driverInstalled = true;   // installed: even if start fails, the supervisor's recovery can restart it
+        ok = (twai_start() == ESP_OK);
+    } else {
+        Serial.println("[CAN] CRITICAL ERROR: TWAI driver re-install failed after filter change!");
+    }
+    xSemaphoreGive(canRxMutex);
+    xSemaphoreGive(canTxMutex);
+    return ok;
 }
 
 bool CanDriver::isHardwareFilterEnabled() {
@@ -305,8 +342,11 @@ bool CanDriver::isHardwareFilterEnabled() {
 }
 
 void CanDriver::checkAlertsAndRecover() {
+    // Same lock as transmit(): recovery must not interleave with a transmit's own recovery or a driver re-install.
+    if (canTxMutex == NULL || xSemaphoreTake(canTxMutex, pdMS_TO_TICKS(50)) != pdTRUE) return;
+    if (!driverInstalled) { xSemaphoreGive(canTxMutex); return; }
     twai_status_info_t twaiStatusInfo;
-    if (twai_get_status_info(&twaiStatusInfo) != ESP_OK) return;
+    if (twai_get_status_info(&twaiStatusInfo) != ESP_OK) { xSemaphoreGive(canTxMutex); return; }
 
     // ERR_N fault sensing only exists on the TJA1043 - a plain transceiver has no fault pin.
     bool transceiverFaultPinLow = (settings.can_chip_type == CAN_CHIP_TJA1043) &&
@@ -327,6 +367,7 @@ void CanDriver::checkAlertsAndRecover() {
         Serial.println("[CAN] TWAI recovery complete -> Restarting TWAI controller into RUNNING state.");
         twai_start();
     }
+    xSemaphoreGive(canTxMutex);
 }
 
 void CanDriver::serviceTransceiverPowerAndLed() {

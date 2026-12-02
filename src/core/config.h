@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * File      : src/core/config.h
- * Project   : ESP32 HD - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
+ * Project   : HD Diag ESP32 - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
  * Copyright : (c) 2026 Henzulea Daniel email: <zulea1@gmail.com>
  * License   : GNU General Public License v3.0 or later (GPL-3.0-or-later) - see LICENSE
  * Version   : see FIRMWARE_VERSION_STR / FIRMWARE_BUILD_NUM_STR in src/core/config.h
@@ -58,7 +58,7 @@
 // ============================================================================
 // 1. FIRMWARE VERSION, BUILD & AUTHOR IDENTIFIERS
 // ============================================================================
-#define APP_NAME_STR             "ESP32 HD"
+#define APP_NAME_STR             "HD Diag ESP32"
 #define APP_COPYRIGHT_STR        "(c) 2026 Henzulea Daniel email: <zulea1@gmail.com>"
 #define FIRMWARE_VERSION_STR     "12"
 #define FIRMWARE_BUILD_NUM       12    // numeric build (kept for any ordering/compare); display label is FIRMWARE_BUILD_NUM_STR below
@@ -114,19 +114,18 @@ enum CanChipType {
 // ============================================================================
 // 3. WI-FI ACCESS POINT & STATION CONFIGURATION
 // ============================================================================
-// Default mode is STA mode on SSID "ESP32-HD" with password "1122334455".
+// Default mode is STA mode on SSID "HD-Diag-ESP32" with password "1122334455".
 // If cannot find/connect to STA SSID, automatically enters AP mode with
-// SSID "ESP-32-HD" and NO password.
+// SSID "HD-Diag-ESP32", secured with WPA2 using the per-device random password
+// (printed on the serial console at every boot - see device_secrets.h).
 #define DEFAULT_WIFI_MODE_AP   false
-#define DEFAULT_WIFI_SSID      "ESP32-HD"
+#define DEFAULT_WIFI_SSID      "HD-Diag-ESP32"
 #define DEFAULT_WIFI_PASS      "1122334455"
-#define DEFAULT_AP_SSID        "ESP-32-HD"
-#define DEFAULT_AP_PASS        ""
-#define SAFEBOOT_AP_SSID       "ESP-32-HD-SAFEBOOT"
-#define SAFEBOOT_AP_PASS       "1122334455"          // safe-boot rescue AP password (>=8 chars for WPA2)
-// Safe boot STA fallback: tried if the NVS-stored Wi-Fi credentials fail to connect, before dropping to the AP.
-#define SAFEBOOT_STA_FALLBACK_SSID "ESP32-HD"
-#define SAFEBOOT_STA_FALLBACK_PASS "1122334455"
+#define DEFAULT_AP_SSID        "HD-Diag-ESP32"
+#define DEFAULT_AP_PASS        ""                   // empty = WPA2 with the per-device random password (device_secrets.h)
+#define SAFEBOOT_AP_SSID       "HD-Diag-ESP32-SAFEBOOT"
+// The safe-boot rescue AP uses the per-device password too (no hardcoded password), and safe boot no
+// longer falls back to a hardcoded STA network: anyone could host that SSID and capture the device.
 
 // Default high-speed CAN bitrate
 #define DEFAULT_CAN_BITRATE    500000 // 500 kbps (ISO 11898-2)

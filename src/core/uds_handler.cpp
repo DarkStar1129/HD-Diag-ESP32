@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * File      : src/core/uds_handler.cpp
- * Project   : ESP32 HD - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
+ * Project   : HD Diag ESP32 - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
  * Copyright : (c) 2026 Henzulea Daniel email: <zulea1@gmail.com>
  * License   : GNU General Public License v3.0 or later (GPL-3.0-or-later) - see LICENSE
  * Version   : see FIRMWARE_VERSION_STR / FIRMWARE_BUILD_NUM_STR in src/config.h
@@ -98,7 +98,10 @@ static volatile uint32_t last_tester_present_ms = 0;
 static volatile bool     abs_outputs_page_active = false;
 static volatile uint32_t last_abs_tp_80_ms      = 0;
 static volatile bool     diag_sequence_active   = false;
-static volatile bool     auto_fc_enabled        = true; // Flow Control ContinueToSend (0x30 CTS)
+// Answer First Frames nobody asked for with Flow Control (0x30 CTS)? OFF by default: every request this firmware
+// makes goes through a pending transaction, so unsolicited multi-frame responses belong to another tester on the
+// bus (dealer tool, data logger) - injecting our own Flow Control would corrupt that tester's transfer.
+static volatile bool     auto_fc_enabled        = false;
 
 static volatile bool scan_in_progress = false;
 static uint32_t scan_detected_ids[16] = {0};
@@ -337,6 +340,7 @@ void UdsHandler::armForManualRequest(uint32_t requestId, uint8_t sid) {
     active_uds.cf_count       = 0;
     active_uds.expected_sn    = 1;
     memset(active_uds.full_payload, 0, sizeof(active_uds.full_payload));
+    active_uds.truncated = false;
     active_uds.ascii_payload[0] = '\0';
     active_uds.decoded[0]     = '\0';
     active_uds.pending        = true;
@@ -410,6 +414,7 @@ bool UdsHandler::sendDiagnosticRequest(uint32_t targetModuleId, uint8_t sid, uin
     active_uds.cf_count       = 0;
     active_uds.expected_sn    = 1;
     memset(active_uds.full_payload, 0, sizeof(active_uds.full_payload));
+    active_uds.truncated = false;
     active_uds.ascii_payload[0] = '\0';
     active_uds.decoded[0]     = '\0';
     active_uds.pending        = true;
@@ -544,7 +549,7 @@ void UdsHandler::inspectFrame(const twai_message_t &msg) {
         bool all_collected     = (active_uds.collected_len >= active_uds.expected_len);
         uint16_t exp_len       = active_uds.collected_len;
         uint8_t  cf_cnt        = active_uds.cf_count;
-        uint8_t  local_payload[128];
+        uint8_t  local_payload[UDS_MAX_PAYLOAD];
         if (all_collected) {
             active_uds.isotp_multi = false;
             memcpy(local_payload, active_uds.full_payload, sizeof(local_payload));
@@ -702,6 +707,7 @@ void UdsHandler::inspectFrame(const twai_message_t &msg) {
             active_uds.rx_dlc         = (msg.data_length_code > 8) ? 8 : msg.data_length_code;
             memcpy(active_uds.rx_data, msg.data, active_uds.rx_dlc);
             active_uds.expected_len   = (total_len > sizeof(active_uds.full_payload)) ? sizeof(active_uds.full_payload) : total_len;
+            active_uds.truncated      = (total_len > sizeof(active_uds.full_payload));
             active_uds.cf_count       = 0;
             active_uds.expected_sn    = 1; // Expected sequence number begins at 1 after a First Frame
             memset(active_uds.full_payload, 0, sizeof(active_uds.full_payload));
@@ -731,7 +737,10 @@ void UdsHandler::inspectFrame(const twai_message_t &msg) {
 
         // Immediately transmit ISO-TP Flow Control ContinueToSend (30 00 00 00 00 00 00 00)
         // FS=0 (ContinueToSend), BS=0 (Unbounded block size), STmin=0ms
-        if (is_pending || auto_fc_enabled) {
+        // Only for frames from the module we are talking to (our pending request - including a late reply to an
+        // earlier request, so the ECU can finish it and become free again), or an unsolicited one we armed for
+        // because auto_fc_enabled was switched on. Never for other modules' traffic.
+        if (ff_armed || id_matches) {
             const uint8_t fc_frame[8] = {0x30, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
             CanDriver::transmit(fc_tx_id, msg.extd, false, 8, fc_frame);
         }
@@ -794,7 +803,7 @@ void UdsHandler::inspectFrame(const twai_message_t &msg) {
             uint8_t rx_dlc = (msg.data_length_code > 8) ? 8 : msg.data_length_code;
             uint8_t sf_len = msg.data[0] & 0x0F;
             uint8_t copy_len = 0;
-            uint8_t local_payload[128] = {0};
+            uint8_t local_payload[UDS_MAX_PAYLOAD] = {0};
             if (sf_len > 0 && sf_len <= 7) {
                 copy_len = (sf_len < rx_dlc) ? sf_len : (rx_dlc - 1);
                 memcpy(local_payload, msg.data + 1, copy_len);
@@ -825,6 +834,7 @@ void UdsHandler::inspectFrame(const twai_message_t &msg) {
             active_uds.expected_len  = copy_len;
             active_uds.collected_len = copy_len;
             memset(active_uds.full_payload, 0, sizeof(active_uds.full_payload));
+            active_uds.truncated = false;
             if (copy_len > 0) {
                 memcpy(active_uds.full_payload, local_payload, copy_len);
             }
@@ -1121,7 +1131,7 @@ bool UdsHandler::readDidSynchronous(uint32_t targetModuleId, uint16_t did, char 
             uint32_t last_frame_ms = 0;
             uint16_t col_len       = 0;
             uint8_t  rx_dlc        = 0;
-            uint8_t  local_payload[128];
+            uint8_t  local_payload[UDS_MAX_PAYLOAD];
             uint8_t  local_rx_data[8];
 
             portENTER_CRITICAL(&udsMux);
@@ -1469,7 +1479,7 @@ bool UdsHandler::readEcmInputs0200Synchronous(uint32_t targetModuleId, EcmInputs
             bool     in_multi      = false;
             uint32_t last_frame_ms = 0;
             uint16_t col_len       = 0;
-            uint8_t  local_payload[128];
+            uint8_t  local_payload[UDS_MAX_PAYLOAD];
 
             portENTER_CRITICAL(&udsMux);
             is_done       = active_uds.completed;
@@ -1635,7 +1645,7 @@ bool UdsHandler::readAbsInputs0200Synchronous(uint32_t targetModuleId, AbsInputs
             bool     in_multi      = false;
             uint32_t last_frame_ms = 0;
             uint16_t col_len       = 0;
-            uint8_t  local_payload[128];
+            uint8_t  local_payload[UDS_MAX_PAYLOAD];
 
             portENTER_CRITICAL(&udsMux);
             is_done       = active_uds.completed;
@@ -1948,6 +1958,10 @@ bool UdsHandler::readDtcSynchronous(uint32_t targetModuleId, HDDtcRecord *output
                                       outputDtcRecords[(*outputCount)++]);
                     }
                     diag_sequence_active = prev_seq;
+                    if (snap.truncated) {
+                        Serial.printf("[UDS-DTC] WARNING: ECU 0x%03X sent more DTC data than the %u-byte buffer - list is incomplete.\n",
+                                      targetModuleId, (unsigned)UDS_MAX_PAYLOAD);
+                    }
                     Serial.printf("[UDS-DTC] Read %u DTC(s) via ISO-TP Multi-Frame from ECU 0x%03X (try %u).\n", *outputCount, targetModuleId, attempt + 1);
                     return true;
                 }
@@ -2138,7 +2152,28 @@ bool UdsHandler::isAbsOutputsPageActive() {
     return abs_outputs_page_active;
 }
 
-bool UdsHandler::controlAbsActuatorOutput(uint16_t did, uint8_t state, ActuatorOutputResult &outputResult, uint32_t timeoutMs) {
+bool UdsHandler::readSpeedForInterlock(float &maxSpeedKmh, uint32_t timeoutMs) {
+    UdsBusLock bus_lock_;
+    maxSpeedKmh = 0.0f;
+    bool answered = false;
+    AbsInputs0200 absNow;
+    if (readAbsInputs0200Synchronous(HD_ECU_ABS, absNow, timeoutMs) && absNow.valid) {
+        answered = true;
+        if (absNow.front_wheel_speed > maxSpeedKmh)      maxSpeedKmh = absNow.front_wheel_speed;
+        if (absNow.rear_wheel_speed > maxSpeedKmh)       maxSpeedKmh = absNow.rear_wheel_speed;
+        if (absNow.rear_right_wheel_speed > maxSpeedKmh) maxSpeedKmh = absNow.rear_right_wheel_speed;
+        if (absNow.vehicle_speed > maxSpeedKmh)          maxSpeedKmh = absNow.vehicle_speed;
+    }
+    EcmInputs0200 ecmNow;
+    if (readEcmInputs0200Synchronous(HD_ECU_ECM, ecmNow, timeoutMs) && ecmNow.valid) {
+        answered = true;
+        if (ecmNow.vehicle_speed > maxSpeedKmh) maxSpeedKmh = ecmNow.vehicle_speed;
+    }
+    return answered;
+}
+
+bool UdsHandler::controlAbsActuatorOutput(uint16_t did, uint8_t state, ActuatorOutputResult &outputResult, uint32_t timeoutMs,
+                                          bool allowUnknownSpeed) {
     UdsBusLock bus_lock_;
     memset(&outputResult, 0, sizeof(ActuatorOutputResult));
     outputResult.did             = did;
@@ -2148,25 +2183,27 @@ bool UdsHandler::controlAbsActuatorOutput(uint16_t did, uint8_t state, ActuatorO
     ActuatorRuntimeSlot *slot = findActuatorSlot(did);
     const char *actName = slot ? slot->name : getHDDidName(did);
 
-    // 1. Wheel Speed Safety Lock (km/h > 0):
-    //    Refuse execution of the ABS Hydraulic Pump actuator test if the vehicle is moving (km/h > 0).
-    AbsInputs0200 absSnap = getLatestAbsInputs0200();
-    bool ecmValid = false;
-    float ecmVehSpeed = 0.0f;
-    portENTER_CRITICAL(&udsMux);
-    ecmValid    = latest_ecm_inputs.valid;
-    ecmVehSpeed = latest_ecm_inputs.vehicle_speed;
-    portEXIT_CRITICAL(&udsMux);
-
+    // 1. Wheel Speed Safety Lock (km/h > 0), only when switching an output ON:
+    //    Fresh reads from the ABS (and ECM as a second source) - never the cached live-data values, which can
+    //    be minutes old. 0 km/h (bike on a stand) is allowed. If NEITHER module answers, the speed is unknown:
+    //    refuse once with speed_unknown=true so the UI can warn the operator, who may then confirm and retry
+    //    with allowUnknownSpeed=true.
     float maxWheelKmh = 0.0f;
-    if (absSnap.valid) {
-        if (absSnap.front_wheel_speed > maxWheelKmh) maxWheelKmh = absSnap.front_wheel_speed;
-        if (absSnap.rear_wheel_speed > maxWheelKmh)  maxWheelKmh = absSnap.rear_wheel_speed;
-        if (absSnap.rear_right_wheel_speed > maxWheelKmh) maxWheelKmh = absSnap.rear_right_wheel_speed;
-        if (absSnap.vehicle_speed > maxWheelKmh)     maxWheelKmh = absSnap.vehicle_speed;
+    bool  speedKnown  = true;
+    if (state == 1) speedKnown = readSpeedForInterlock(maxWheelKmh, 350);
+
+    if (state == 1 && !speedKnown && !allowUnknownSpeed) {
+        outputResult.tx_ok         = false;
+        outputResult.got_reply     = false;
+        outputResult.speed_unknown = true;
+        snprintf(outputResult.message, sizeof(outputResult.message),
+                 "Wheel speed could not be read (no answer from ABS or ECM). Confirm the motorcycle is stationary to continue.");
+        Serial.printf("[UDS-ABS-0x2F] SPEED UNKNOWN for 0x%04X (%s): no ABS/ECM answer - waiting for operator confirmation.\n",
+                      did, actName);
+        return false;
     }
-    if (ecmValid && ecmVehSpeed > maxWheelKmh) {
-        maxWheelKmh = ecmVehSpeed;
+    if (state == 1 && !speedKnown) {
+        Serial.printf("[UDS-ABS-0x2F] Operator confirmed actuation of 0x%04X (%s) with wheel speed UNKNOWN.\n", did, actName);
     }
 
     if (state == 1 && maxWheelKmh > 0.0f) {
@@ -2306,7 +2343,7 @@ bool UdsHandler::controlActuatorOutput(uint32_t targetModuleId, uint16_t did, ui
     UdsBusLock bus_lock_;
     // Route ABS actuator DID 0x0540 or target 0x7E1 directly through the dedicated ABS 0x2F handler
     if (targetModuleId == HD_ECU_ABS || did == HD_DID_ACT_ABS_PUMP_MOTOR) {
-        return controlAbsActuatorOutput(did, state, outputResult, timeoutMs);
+        return controlAbsActuatorOutput(did, state, outputResult, timeoutMs, false);
     }
 
     memset(&outputResult, 0, sizeof(ActuatorOutputResult));

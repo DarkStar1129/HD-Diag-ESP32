@@ -2,7 +2,7 @@
 #pragma once
 // =============================================================================
 // ota_helper.h - Shared, validated OTA upload state machine
-// Used by the main web server (/api/ota/upload) and Safe Boot (/update).
+// Used by Safe Boot (/update). (The main app runs from ota_0 and cannot update itself.)
 //
 // Writes the uploaded main application EXPLICITLY to the ota_0 partition using
 // the ESP-IDF esp_ota_* API (esp_ota_begin / esp_ota_write / esp_ota_end),
@@ -14,7 +14,9 @@
 // we are currently booted from.
 //
 // Checks: ota_0 exists, we are not running from ota_0 (no self-overwrite),
-// firmware magic byte (0xE9), esp_ota_begin/write/end results, and sets the
+// firmware magic byte (0xE9), the HD-Diag-ESP32 main-app marker string (see
+// ESP32HD_MAIN_APP_IMAGE_MARKER in main.cpp - rejects the safe-boot image and
+// unrelated firmware), esp_ota_begin/write/end results, and sets the
 // boot partition to ota_0 on success. Aborts cleanly on any failure and
 // exposes the result + a human-readable reason.
 // =============================================================================
@@ -32,11 +34,36 @@ static const char          *otaFailureReason   = "";
 static esp_ota_handle_t      otaHandle          = 0;
 static const esp_partition_t *otaTarget         = nullptr;
 static size_t                otaBytesWritten    = 0;
+static size_t                otaMarkerMatched   = 0;
+static bool                  otaMarkerFound     = false;
+
+// The main app embeds "@ESP32HD-MAIN-APP-IMAGE-V1" (ESP32HD_MAIN_APP_IMAGE_MARKER in main.cpp). It is stored
+// here XOR 0x5A so that this updater's own image (the safe-boot firmware) does not contain the plain string
+// and therefore cannot be uploaded into ota_0 by mistake. '@' occurs only once in the marker, so the simple
+// streaming matcher below (reset on mismatch) is exact.
+static const uint8_t OTA_MARKER_XOR[] = {
+    '@' ^ 0x5A, 'E' ^ 0x5A, 'S' ^ 0x5A, 'P' ^ 0x5A, '3' ^ 0x5A, '2' ^ 0x5A, 'H' ^ 0x5A, 'D' ^ 0x5A, '-' ^ 0x5A,
+    'M' ^ 0x5A, 'A' ^ 0x5A, 'I' ^ 0x5A, 'N' ^ 0x5A, '-' ^ 0x5A, 'A' ^ 0x5A, 'P' ^ 0x5A, 'P' ^ 0x5A, '-' ^ 0x5A,
+    'I' ^ 0x5A, 'M' ^ 0x5A, 'A' ^ 0x5A, 'G' ^ 0x5A, 'E' ^ 0x5A, '-' ^ 0x5A, 'V' ^ 0x5A, '1' ^ 0x5A,
+};
+
+static inline void scanForMarker(const uint8_t *data, size_t len) {
+    const size_t markerLen = sizeof(OTA_MARKER_XOR);
+    for (size_t i = 0; i < len && !otaMarkerFound; i++) {
+        const uint8_t c = data[i];
+        if (c == (uint8_t)(OTA_MARKER_XOR[otaMarkerMatched] ^ 0x5A)) {
+            if (++otaMarkerMatched == markerLen) otaMarkerFound = true;
+        } else {
+            otaMarkerMatched = (c == (uint8_t)(OTA_MARKER_XOR[0] ^ 0x5A)) ? 1 : 0;
+        }
+    }
+}
 
 static inline void feed(HTTPUpload &upload, const char *logTag) {
     if (upload.status == UPLOAD_FILE_START) {
         otaUploadFailed = false; otaUploadStarted = false; otaUploadFinished = false;
         otaFailureReason = ""; otaHandle = 0; otaTarget = nullptr; otaBytesWritten = 0;
+        otaMarkerMatched = 0; otaMarkerFound = false;
         Serial.printf("[%s] Receiving firmware binary: '%s'\n", logTag, upload.filename.c_str());
 
         // Always target ota_0 explicitly (the main application slot).
@@ -92,10 +119,18 @@ static inline void feed(HTTPUpload &upload, const char *logTag) {
             esp_ota_abort(otaHandle); otaUploadStarted = false;
             return;
         }
+        scanForMarker(upload.buf, upload.currentSize);
         otaBytesWritten += upload.currentSize;
 
     } else if (upload.status == UPLOAD_FILE_END) {
         if (otaUploadFailed || !otaUploadStarted) return;
+        if (!otaMarkerFound) {
+            otaUploadFailed = true; otaFailureReason = "not_esp32_hd_app_image";
+            esp_ota_abort(otaHandle); otaUploadStarted = false;
+            Serial.printf("[%s] Rejected: image is not an HD-Diag-ESP32 main app (marker not found - wrong .bin, "
+                          "e.g. the safe-boot firmware or another project?).\n", logTag);
+            return;
+        }
         esp_err_t err = esp_ota_end(otaHandle);
         if (err != ESP_OK) {
             otaUploadFailed = true; otaFailureReason = "end_failed";

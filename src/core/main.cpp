@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * File      : src/core/main.cpp
- * Project   : ESP32 HD - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
+ * Project   : HD Diag ESP32 - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
  * Copyright : (c) 2026 Henzulea Daniel email: <zulea1@gmail.com>
  * License   : GNU General Public License v3.0 or later (GPL-3.0-or-later) - see LICENSE
  * Version   : see FIRMWARE_VERSION_STR / FIRMWARE_BUILD_NUM_STR in src/config.h
@@ -26,8 +26,8 @@
  *      an immediate transition into Safe Boot Rescue Mode.
  *
  * 3. Network Provisioning:
- *    - Default STA mode connects to SSID "ESP32-HD" (Password "1122334455").
- *    - Automatically falls back to Open Access Point "ESP-32-HD" (192.168.4.1)
+ *    - Default STA mode connects to SSID "HD-Diag-ESP32" (Password "1122334455").
+ *    - Automatically falls back to Open Access Point "HD-Diag-ESP32" (192.168.4.1)
  *      if the station network is unreachable.
  * ============================================================================
  */
@@ -35,6 +35,8 @@
 #include <Arduino.h>
 #include <esp_timer.h>
 #include <esp_heap_caps.h>
+#include <esp_system.h>
+#include <esp_attr.h>
 #include <WiFi.h>
 #include <Preferences.h>
 #include <nvs_flash.h>
@@ -45,12 +47,51 @@
 #include "can_driver.h"
 #include "uds_handler.h"
 #include "web_server.h"
+#include "device_secrets.h"
 
 // Expand Arduino Core 1 loopTask stack from default 8 KB to 16 KB (16,384 bytes)
 // to prevent stack canary panics during concurrent HTTP + WebSocket UDS telemetry serialization
 #if defined(SET_LOOP_TASK_STACK_SIZE)
 SET_LOOP_TASK_STACK_SIZE(16384);
 #endif
+
+// Image marker checked by the safe-boot updater (ota_helper.h) before it accepts an upload into ota_0:
+// only images containing this string are treated as HD-Diag-ESP32 main apps. It is referenced in setup() so
+// the linker's --gc-sections never drops it. Keep in sync with OTA_MARKER_XOR in ota_helper.h.
+extern "C" __attribute__((used)) const char ESP32HD_MAIN_APP_IMAGE_MARKER[] = "@ESP32HD-MAIN-APP-IMAGE-V1";
+
+// ---------------------------------------------------------------------------
+// Crash-loop protection. The bootloader only falls back to safe boot for an INVALID image; an app that boots
+// and then keeps crashing would loop forever. These counters live in RTC memory, which survives panics and
+// watchdog resets (not power-off). After CRASH_LOOP_LIMIT abnormal resets in a row, each within
+// CRASH_LOOP_STABLE_MS of boot, the app hands over to the safe-boot firmware.
+// ---------------------------------------------------------------------------
+static const uint32_t CRASH_LOOP_MAGIC     = 0x48444352;   // "HDCR"
+static const uint32_t CRASH_LOOP_LIMIT     = 3;
+static const uint32_t CRASH_LOOP_STABLE_MS = 60000;
+RTC_NOINIT_ATTR static uint32_t s_crashLoopMagic;
+RTC_NOINIT_ATTR static uint32_t s_crashLoopCount;
+
+static bool checkCrashLoop() {
+    const esp_reset_reason_t reason = esp_reset_reason();
+    // Brownouts are excluded on purpose: cranking the engine can dip the supply, that is not a firmware fault.
+    const bool abnormal = (reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT ||
+                           reason == ESP_RST_TASK_WDT || reason == ESP_RST_WDT);
+    if (s_crashLoopMagic != CRASH_LOOP_MAGIC || reason == ESP_RST_POWERON) {
+        s_crashLoopMagic = CRASH_LOOP_MAGIC;
+        s_crashLoopCount = 0;
+    }
+    s_crashLoopCount = abnormal ? s_crashLoopCount + 1 : 0;
+    if (abnormal) {
+        Serial.printf("[BOOT] WARNING: previous run ended abnormally (reset reason %d) - %u in a row.\n",
+                      (int)reason, (unsigned)s_crashLoopCount);
+    }
+    if (s_crashLoopCount >= CRASH_LOOP_LIMIT) {
+        s_crashLoopCount = 0;
+        return true;
+    }
+    return false;
+}
 
 TesterSettings    settings;
 SystemMetrics     metrics = {};
@@ -79,7 +120,7 @@ void loadSettings() {
     snprintf(
         defaultName,
         sizeof(defaultName),
-        "ESP32 HD [%02X:%02X:%02X:%02X:%02X:%02X]",
+        "HD Diag ESP32 [%02X:%02X:%02X:%02X:%02X:%02X]",
         (uint8_t)(efuseMac >> 0),
         (uint8_t)(efuseMac >> 8),
         (uint8_t)(efuseMac >> 16),
@@ -102,10 +143,10 @@ void loadSettings() {
         preferences.clear();
         preferences.putString("node_name", defaultName);
         preferences.putBool("ap_mode", DEFAULT_WIFI_MODE_AP); // false = STA default
-        preferences.putString("ssid", DEFAULT_WIFI_SSID);      // "ESP32-HD"
+        preferences.putString("ssid", DEFAULT_WIFI_SSID);      // "HD-Diag-ESP32"
         preferences.putString("pass", DEFAULT_WIFI_PASS);      // "1122334455"
-        preferences.putString("ap_ssid", DEFAULT_AP_SSID);    // "ESP-32-HD"
-        preferences.putString("ap_pass", DEFAULT_AP_PASS);    // "" (no password)
+        preferences.putString("ap_ssid", DEFAULT_AP_SSID);    // "HD-Diag-ESP32"
+        preferences.putString("ap_pass", DEFAULT_AP_PASS);    // "" = use the per-device password (see device_secrets.h)
         preferences.putUInt("bitrate", DEFAULT_CAN_BITRATE);
         // Freshly-initialized NVS (truly first boot, or right after a Safe Boot full factory
         // reset which clears "nvs_init" along with everything else) gets the simplest possible
@@ -194,6 +235,11 @@ void initWiFiNetwork() {
     WiFi.disconnect(true, true);
     delay(100);
 
+    // Start the radio first: the hardware RNG is only truly random once RF is enabled, and the
+    // per-device password (generated on first boot) must come from it.
+    WiFi.mode(WIFI_STA);
+    DeviceSecrets::ensure();
+
     bool staSuccess = false;
 
     // 1. If configured for STA mode (default), attempt connection
@@ -237,14 +283,19 @@ void initWiFiNetwork() {
             IPAddress(192, 168, 4, 1),
             IPAddress(255, 255, 255, 0)
         );
-        // AP name/password come from NVS (settings). WPA2 needs >= 8 chars; shorter/empty -> open AP.
+        // AP name/password come from NVS (settings). The AP is always WPA2: a user-set password (>= 8 chars)
+        // or, if none is set, the per-device random password printed on the serial console at boot.
+        // (An open AP would let anyone in Wi-Fi range drive actuators or pair key FOBs.)
         const char *apName = (settings.ap_ssid[0] != '\0') ? settings.ap_ssid : DEFAULT_AP_SSID;
-        const bool  apSecured = (strlen(settings.ap_pass) >= 8);
-        WiFi.softAP(apName, apSecured ? settings.ap_pass : NULL);
+        const bool  userApPass = (strlen(settings.ap_pass) >= 8);
+        const char *apPass = userApPass ? settings.ap_pass : DeviceSecrets::devicePassword();
+        const bool  apSecured = (strlen(apPass) >= 8);
+        WiFi.softAP(apName, apSecured ? apPass : NULL);
         WiFi.setSleep(false);
-        Serial.printf("[WIFI] AP Active! SSID='%s' | Security=%s | Portal=http://%s/ | AP_MAC=%s\n",
+        Serial.printf("[WIFI] AP Active! SSID='%s' | Security=%s (%s) | Portal=http://%s/ | AP_MAC=%s\n",
                       apName,
-                      apSecured ? "WPA2" : "OPEN",
+                      apSecured ? "WPA2" : "OPEN - device password unavailable!",
+                      userApPass ? "user password" : "device password",
                       WiFi.softAPIP().toString().c_str(),
                       WiFi.softAPmacAddress().c_str());
     }
@@ -310,6 +361,9 @@ void canDiagWorkerTask(void *pvParameters) {
 // damaged, prints the first bad block immediately - long before the crash - and logs per-task stack
 // headroom so a task that is running out of stack shows up too.
 // ---------------------------------------------------------------------------
+#ifndef HD_HEAP_INTEGRITY_CHECK
+#define HD_HEAP_INTEGRITY_CHECK 0
+#endif
 static const uint32_t HEALTH_CHECK_MS        = 5000;
 static const uint32_t STACK_WARN_BYTES       = 1024;   // warn threshold for our own tasks
 // The two FreeRTOS IDLE tasks have a small fixed stack (CONFIG_FREERTOS_IDLE_TASK_STACKSIZE, ~1536 B) and
@@ -328,13 +382,17 @@ static void logTaskStack(const char *taskName, TaskHandle_t taskHandle, bool for
 
 static void runHealthCheck() {
     static uint32_t checkCount = 0;
-    static bool heapCorruptionReported = false;
     const bool fullReport = (checkCount++ % HEALTH_REPORT_EVERY) == 0;
 
+#if HD_HEAP_INTEGRITY_CHECK
+    // Debug builds only (-DHD_HEAP_INTEGRITY_CHECK=1): walks every heap block, which takes milliseconds with the
+    // heap locked and adds jitter to CAN timing - too costly to run every 5 s in normal use.
+    static bool heapCorruptionReported = false;
     if (!heap_caps_check_integrity_all(true) && !heapCorruptionReported) {   // true = print details of the bad block
         heapCorruptionReported = true;
         Serial.println("[HEALTH] *** HEAP CORRUPTION DETECTED *** (details above) - note what you clicked just before this line");
     }
+#endif
     const uint32_t freeHeap = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const uint32_t minFreeHeap = (uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT);
     const uint32_t largestBlock = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
@@ -384,6 +442,8 @@ void systemSupervisorTask(void *pvParameters) {
             buttonHoldStart = 0;
         }
 
+        if (s_crashLoopCount != 0 && millis() > CRASH_LOOP_STABLE_MS) s_crashLoopCount = 0;   // ran long enough
+
         static uint32_t lastHealthCheckMs = 0;
         if (millis() - lastHealthCheckMs >= HEALTH_CHECK_MS) { lastHealthCheckMs = millis(); runHealthCheck(); }
 
@@ -417,6 +477,7 @@ static bool checkPowerUpGpio4ForceSafeBoot() {
 }
 
 void setup() {
+    (void)*(volatile const char *)ESP32HD_MAIN_APP_IMAGE_MARKER;   // keep the OTA image marker linked in
     Serial.begin(LOG_BAUD);   // gAsyncLog: starts the UART + the drain task
     delay(150);
     Serial.println("\n======================================================================");
@@ -454,6 +515,12 @@ void setup() {
     loadSettings();
 
     // Check if Safe Boot was requested via NVS flag OR forced via GPIO 4 held LOW at power-up
+    if (checkCrashLoop()) {
+        Serial.printf("[BOOT] CRASH LOOP: %u abnormal resets in a row within %u s of boot - handing over to the "
+                      "safe-boot recovery firmware.\n", (unsigned)CRASH_LOOP_LIMIT, (unsigned)(CRASH_LOOP_STABLE_MS / 1000));
+        SafeBoot::enableAndReboot();
+        return;
+    }
     bool gpio4Forced = checkPowerUpGpio4ForceSafeBoot();
     if (settings.safeboot_requested || gpio4Forced) {
         Serial.printf("[BOOT] Safe Boot requested (%s) - handing off to the FACTORY recovery firmware\n",

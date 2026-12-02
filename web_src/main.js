@@ -1,12 +1,101 @@
 /**
  * ============================================================================
  * File     : web_src/main.js
- * Project  : ESP32 HD - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
+ * Project  : HD Diag ESP32 - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
  * Copyright: (c) 2026 Henzulea Daniel email: <zulea1@gmail.com>
  * License  : GNU General Public License v3.0 or later (GPL-3.0-or-later) - see LICENSE
  * Version  : @@FW_VERSION@@ (Build #@@FW_BUILD@@) - injected from src/config.h by build_web_ui.py
  * ============================================================================
  */
+
+// ----------------------------------------------------------------------------
+// Login + session token (see src/core/web_auth.h). Every same-origin request
+// carries the token in the X-Auth-Token header; a 401 opens the login dialog
+// and the request is retried once the user has logged in. The password is the
+// device password printed on the USB serial console at boot, unless an admin
+// password was set in Settings.
+// NOTE: the same block is duplicated in web_src/safeboot.html - keep both in sync.
+// ----------------------------------------------------------------------------
+const hdAuth = {
+  token: (() => { try { return sessionStorage.getItem('hdAuthToken') || ''; } catch (e) { return ''; } })(),
+  pending: null,
+  onLogin: [],
+  setToken(t) {
+    this.token = t || '';
+    try { if (t) sessionStorage.setItem('hdAuthToken', t); else sessionStorage.removeItem('hdAuthToken'); } catch (e) {}
+  },
+  // Resolves once the user has logged in (one dialog shared by every request that got a 401).
+  login() {
+    if (!this.pending) {
+      this.pending = new Promise(resolve => hdShowLoginDialog(resolve)).then(() => {
+        this.pending = null;
+        this.onLogin.forEach(fn => { try { fn(); } catch (e) {} });
+      });
+    }
+    return this.pending;
+  }
+};
+const hdNativeFetch = window.fetch.bind(window);
+window.fetch = async function (input, init) {
+  const url = typeof input === 'string' ? input : ((input && input.url) || '');
+  const sameOrigin = url.startsWith('/') && !url.startsWith('//');
+  if (!sameOrigin || url.startsWith('/api/login')) return hdNativeFetch(input, init);
+  const opts = Object.assign({}, init || {});
+  const noPrompt = !!opts.hdNoAuthPrompt;   // caller handles 401 itself
+  delete opts.hdNoAuthPrompt;
+  let sentToken = '';
+  const send = () => {
+    const headers = new Headers(opts.headers || {});
+    sentToken = hdAuth.token;
+    if (sentToken) headers.set('X-Auth-Token', sentToken);
+    return hdNativeFetch(input, Object.assign({}, opts, { headers }));
+  };
+  const resp = await send();
+  if (resp.status !== 401 || noPrompt) return resp;
+  if (hdAuth.token === sentToken) hdAuth.setToken('');   // don't drop a token from a login that happened meanwhile
+  await hdAuth.login();
+  return send();
+};
+function hdShowLoginDialog(onSuccess) {
+  let ov = document.getElementById('hd-login-overlay');
+  if (ov) ov.remove();
+  ov = document.createElement('div');
+  ov.id = 'hd-login-overlay';
+  ov.setAttribute('style', 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;' +
+    'padding:16px;background:rgba(8,10,14,0.94);color:#e8edf2;font-family:inherit');
+  ov.innerHTML =
+    '<form id="hd-login-form" style="width:100%;max-width:340px;display:flex;flex-direction:column;gap:12px;' +
+      'background:#151a21;border:1px solid rgba(255,255,255,0.12);border-radius:12px;padding:22px">' +
+      '<div style="font-weight:700;font-size:18px">HD-Diag-ESP32 login</div>' +
+      '<div style="opacity:0.8;font-size:13px;line-height:1.45">Enter the admin password. By default this is the ' +
+        'device password printed on the USB serial console at every boot (the same as the Wi-Fi AP password).</div>' +
+      '<input id="hd-login-pass" type="password" autocomplete="current-password" required ' +
+        'style="padding:10px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:#0d1117;color:#e8edf2;font-size:15px">' +
+      '<div id="hd-login-err" style="color:#ff6b6b;font-size:13px;min-height:1em"></div>' +
+      '<button type="submit" style="padding:10px;border:0;border-radius:8px;background:#ff8a00;color:#111;font-weight:700;font-size:15px;cursor:pointer">Log in</button>' +
+    '</form>';
+  document.body.appendChild(ov);
+  const pass = document.getElementById('hd-login-pass');
+  const err = document.getElementById('hd-login-err');
+  pass.focus();
+  document.getElementById('hd-login-form').onsubmit = (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    hdNativeFetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'password=' + encodeURIComponent(pass.value)
+    })
+      .then(r => r.json().catch(() => ({})).then(j => ({ status: r.status, j })))
+      .then(({ status, j }) => {
+        if (j && j.ok && j.token) { hdAuth.setToken(j.token); ov.remove(); onSuccess(); return; }
+        err.textContent = status === 429 ? 'Too many attempts - wait 30 seconds and try again.' : 'Wrong password.';
+        pass.select();
+      })
+      .catch(() => { err.textContent = 'Device not reachable - check the Wi-Fi connection.'; });
+  };
+}
+hdAuth.onLogin.push(() => { if (typeof initTelemetryWebSocket === 'function') initTelemetryWebSocket(); });
 
 // Firmware identity: injected from src/config.h at build time, refreshed at runtime from /api/status.
 let fwVersion = '@@FW_VERSION@@';
@@ -2441,6 +2530,21 @@ function handleActuatorWsResponse(msg) {
     actuatorState.lastFrame = msg.tx_hex;
   }
 
+  // Case 0: Neither the ABS nor the ECM reported a wheel speed, so the firmware could not confirm the bike is
+  // stationary. Nothing was actuated: warn the operator and only retry if they confirm.
+  if (msg.speed_unknown) {
+    actuatorState.on = false;
+    actuatorState.pulsing = false;
+    actuatorState.error = false;
+    actuatorStates[did] = actuatorState;
+    updateActuatorRowUi(did, actuatorState);
+    showActuatorAlertBanner('Wheel speed could not be read (no answer from ABS or ECM)', 'banner-timeout', isAbs);
+    hdConfirm('The wheel speed could not be read - neither the ABS nor the ECM answered. Only continue if the ' +
+      'motorcycle is stationary on a stand with both wheels still. Run ' + actuator.label + ' anyway?', 'Wheel speed unknown')
+      .then(proceed => { if (proceed && isAbs) triggerAbsActuatorCommand(did, { confirmSpeed: true }); });
+    return;
+  }
+
   // Case 1: Automatic asynchronous pulse reset completed on ESP32 (04 2F <DID> 00 00 00 00)
   if (msg.auto_reset) {
     if (actuatorPulseUiTimers[did]) {
@@ -2554,7 +2658,8 @@ function handleActuatorWsResponse(msg) {
 }
 
 // Dedicated ABS Actuator Trigger (CAN ID 0x7E1 · Service 0x2F · DID 0x0540)
-function triggerAbsActuatorCommand(did) {
+function triggerAbsActuatorCommand(did, opts) {
+  const confirmSpeed = !!(opts && opts.confirmSpeed);   // operator acknowledged "wheel speed unknown"
   const normDid = String(did || '0540').replace(/^0x/i, '').toUpperCase().padStart(4, '0');
   const actuator = ABS_OUTPUT_ACTUATORS.find(actuatorEntry => actuatorEntry.did === normDid) || ABS_OUTPUT_ACTUATORS[0];
   if (!actuator) return;
@@ -2607,7 +2712,8 @@ function triggerAbsActuatorCommand(did) {
     module: 'abs',
     target_id: '0x7E1',
     did: actuator.did,
-    state: 1
+    state: 1,
+    confirm_speed: confirmSpeed ? 1 : 0
   });
 
   if (telemetryWs && telemetryWs.readyState === WebSocket.OPEN) {
@@ -2617,7 +2723,7 @@ function triggerAbsActuatorCommand(did) {
     } catch (e) {}
   }
 
-  fetch(`/api/uds/outputs?id=0x7E1&module=abs&did=0x${encodeURIComponent(actuator.did)}&state=1`, {
+  fetch(`/api/uds/outputs?id=0x7E1&module=abs&did=0x${encodeURIComponent(actuator.did)}&state=1${confirmSpeed ? '&confirm_speed=1' : ''}`, {
     method: 'POST',
     cache: 'no-store'
   })
@@ -2685,6 +2791,19 @@ function cleanupModuleOutputs(manualReset) {
 // ----------------------------------------------------------------------------
 // WebSocket Receiver for Real-Time UDS Telemetry (DID 0x0200 & SID 0x2F)
 // ----------------------------------------------------------------------------
+// Operator heartbeat for the firmware's output deadman (see serviceOperatorDeadman() in web_server.cpp): if an
+// output is on and the firmware hears nothing for 4 s, it returns every output to the ECUs. Sent every second;
+// falls back to HTTP while an output page is open and the WebSocket is down.
+setInterval(() => {
+  if (!hdAuth.token) return;
+  if (telemetryWs && telemetryWs.readyState === WebSocket.OPEN) {
+    try { telemetryWs.send('{"action":"heartbeat"}'); return; } catch (e) {}
+  }
+  if (typeof ecmOut !== 'undefined' && ecmOut.open) {
+    fetch('/api/heartbeat', { method: 'POST', cache: 'no-store', hdNoAuthPrompt: true }).catch(() => {});
+  }
+}, 1000);
+
 function initTelemetryWebSocket() {
   if (!window.WebSocket) return;
   if (telemetryWs && (telemetryWs.readyState === WebSocket.OPEN || telemetryWs.readyState === WebSocket.CONNECTING)) {
@@ -2693,7 +2812,8 @@ function initTelemetryWebSocket() {
 
   try {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${proto}//${window.location.host}/ws`;
+    if (!hdAuth.token) return;   // connected again by hdAuth.onLogin once logged in
+    const wsUrl = `${proto}//${window.location.host}/ws?t=${encodeURIComponent(hdAuth.token)}`;
     telemetryWs = new WebSocket(wsUrl);
 
     telemetryWs.onopen = () => {
@@ -2755,6 +2875,12 @@ function initTelemetryWebSocket() {
           showBatteryWarningBanner(msg.voltage, msg.message);
         } else if (msg.type === 'outputs_telemetry') {
           updateOutputsHeaderTelemetry(msg.battery_voltage, msg.engine_speed);
+        } else if (msg.type === 'failsafe') {
+          // The firmware's deadman released every output (no heartbeat from this UI for 4 s).
+          showActuatorAlertBanner(msg.message || 'All outputs were returned to the ECUs (failsafe).', 'banner-error', true);
+          const outMsg = document.getElementById('ecmout-msg');
+          if (outMsg) { outMsg.textContent = msg.message || ''; outMsg.className = 'actuator-banner banner-error'; }
+          if (ecmOut.open) ecmOutRefresh();
         } else if (msg.type === 'actuator_cleanup') {
           const isAbsClean = (normalizedMod === 'abs');
           showActuatorAlertBanner(
@@ -2952,26 +3078,37 @@ function ecmOutBusy(busyState) {
   document.querySelectorAll('#ecmout-list button').forEach(buttonElement => { buttonElement.disabled = busyState; });
 }
 
-async function ecmOutCmd(key, op, value) {
+async function ecmOutCmd(key, op, value, confirmSpeed) {
   if (ecmOut.busy) return;
   const neutralCheckbox = document.getElementById('ecmout-neutral');
   const neutral = (outIsBcm() || outIsAbs() || outIsSpdo() || (neutralCheckbox && neutralCheckbox.checked)) ? 1 : 0;
-  if ((outIsBcm() || outIsAbs()) && (op === 'on' || op === 'fire') && ecmOut.cat) {
+  if (!confirmSpeed && (outIsBcm() || outIsAbs()) && (op === 'on' || op === 'fire') && ecmOut.cat) {
     const outputDef = ecmOut.cat.outputs.find(outputEntry => outputEntry.key === key);
     if (outputDef && outputDef.warn && !(await hdConfirm(outputDef.warn, outputDef.name))) return;
   }
   ecmOutBusy(true);
-  fetch(`${ecmOut.base}/cmd?key=${encodeURIComponent(key)}&op=${op}&value=${value}&neutral=${neutral}`, { method: 'POST', cache: 'no-store' })
+  let retryWithSpeedConfirm = false;
+  fetch(`${ecmOut.base}/cmd?key=${encodeURIComponent(key)}&op=${op}&value=${value}&neutral=${neutral}${confirmSpeed ? '&confirm_speed=1' : ''}`, { method: 'POST', cache: 'no-store' })
     .then(response => response.json())
-    .then(cmdResult => {
+    .then(async cmdResult => {
       const msgElement = document.getElementById('ecmout-msg');
       if (msgElement) { msgElement.textContent = cmdResult.msg || ''; msgElement.className = 'actuator-banner ' + (cmdResult.ok ? 'banner-ok' : 'banner-error'); }
+      // Neither ABS nor ECM reported a wheel speed: nothing ran. Warn, and retry only if the operator confirms.
+      if (cmdResult.speed_unknown) {
+        retryWithSpeedConfirm = await hdConfirm(
+          'The wheel speed could not be read - neither the ABS nor the ECM answered. Only continue if the motorcycle ' +
+          'is stationary on a stand with both wheels still.', 'Wheel speed unknown');
+      }
     })
     .catch(() => {
       const msgElement = document.getElementById('ecmout-msg');
       if (msgElement) { msgElement.textContent = 'No response from the ESP32'; msgElement.className = 'actuator-banner banner-error'; }
     })
-    .then(() => { ecmOutBusy(false); return ecmOutRefresh(); });
+    .then(() => {
+      ecmOutBusy(false);
+      if (retryWithSpeedConfirm) return ecmOutCmd(key, op, value, true);
+      return ecmOutRefresh();
+    });
 }
 
 function ecmOutExit(manual) {
@@ -4849,11 +4986,18 @@ function pinRead() {
 // (The seed/key pair store editor was removed - keys are now computed per module in firmware, <module>_algo.cpp.)
 function handleSaveSettings(e) {
   e.preventDefault();
-  const nodeName = (document.getElementById('cfg-device-name') || {}).value || 'ESP32 HD';
+  const nodeName = (document.getElementById('cfg-device-name') || {}).value || 'HD Diag ESP32';
   const wifiMode = (document.getElementById('cfg-wifi-mode') || {}).value || 'STA';
-  const staSsid = (document.getElementById('cfg-sta-ssid') || {}).value || 'ESP32-HD';
-  const staPass = (document.getElementById('cfg-sta-pass') || {}).value || '1122334455';
-  const apSsid = (document.getElementById('cfg-ap-ssid') || {}).value || 'ESP-32-HD';
+  const staSsid = (document.getElementById('cfg-sta-ssid') || {}).value || 'HD-Diag-ESP32';
+  // Password fields are write-only (the server never sends them back): blank means "keep the current one".
+  const staPass = (document.getElementById('cfg-sta-pass') || {}).value || '';
+  const apPass = (document.getElementById('cfg-ap-pass') || {}).value || '';
+  const apPassUseDefault = !!(document.getElementById('cfg-ap-pass-default') || {}).checked;
+  const adminPass = (document.getElementById('cfg-admin-pass') || {}).value || '';
+  for (const [label, v] of [['AP password', apPass], ['Admin password', adminPass]]) {
+    if (v && (v.length < 8 || v.length > 63)) { alert(label + ' must be 8-63 characters.'); return false; }
+  }
+  const apSsid = (document.getElementById('cfg-ap-ssid') || {}).value || 'HD-Diag-ESP32';
   const bitrate = (document.getElementById('cfg-can-bitrate') || {}).value || '500000';
   const canChip = (document.getElementById('cfg-can-chip') || {}).value || 'tja1043';
   const canTxPin = (document.getElementById('cfg-can-tx-pin') || {}).value;
@@ -4862,7 +5006,11 @@ function handleSaveSettings(e) {
   const tjaEnPin = (document.getElementById('cfg-tja-en-pin') || {}).value;
   const tjaErrPin = (document.getElementById('cfg-tja-err-pin') || {}).value;
 
-  let body = `node_name=${encodeURIComponent(nodeName)}&wifi_mode=${encodeURIComponent(wifiMode)}&wifi_ssid=${encodeURIComponent(staSsid)}&wifi_pass=${encodeURIComponent(staPass)}&ap_ssid=${encodeURIComponent(apSsid)}&can_bitrate=${encodeURIComponent(bitrate)}&can_chip=${encodeURIComponent(canChip)}`;
+  let body = `node_name=${encodeURIComponent(nodeName)}&wifi_mode=${encodeURIComponent(wifiMode)}&wifi_ssid=${encodeURIComponent(staSsid)}&ap_ssid=${encodeURIComponent(apSsid)}&can_bitrate=${encodeURIComponent(bitrate)}&can_chip=${encodeURIComponent(canChip)}`;
+  if (staPass) body += `&wifi_pass=${encodeURIComponent(staPass)}`;
+  if (apPassUseDefault) body += '&ap_pass=';              // empty = WPA2 with the device password
+  else if (apPass) body += `&ap_pass=${encodeURIComponent(apPass)}`;
+  if (adminPass) body += `&admin_pass=${encodeURIComponent(adminPass)}`;
   if (canTxPin !== '' && canTxPin !== undefined) body += `&can_tx_pin=${encodeURIComponent(canTxPin)}`;
   if (canRxPin !== '' && canRxPin !== undefined) body += `&can_rx_pin=${encodeURIComponent(canRxPin)}`;
   if (tjaStbPin !== '' && tjaStbPin !== undefined) body += `&tja_stb_pin=${encodeURIComponent(tjaStbPin)}`;
@@ -5026,6 +5174,7 @@ function runFirmwareHandoff(file) {
   function pollUpdater() {
     ui.stage('Waiting for the updater…');
     ui.sub('Safe Boot is starting (this takes ~10–20 s).');
+    // A 401 here opens the login dialog (the updater has its own sessions) and is retried after login.
     fetch('/api/safeboot/info', { cache: 'no-store' })
       .then(r => { if (r && r.ok) { uploadToUpdater(); } else { throw 0; } })
       .catch(() => {
@@ -5048,6 +5197,7 @@ function runFirmwareHandoff(file) {
     const xhr = new XMLHttpRequest();
     let uploadComplete = false;
     xhr.open('POST', '/update', true);
+    if (hdAuth.token) xhr.setRequestHeader('X-Auth-Token', hdAuth.token);
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) ui.bar(Math.round((e.loaded / e.total) * 100)); };
     xhr.upload.onload = () => {
       uploadComplete = true; ui.bar(100);
@@ -5055,6 +5205,7 @@ function runFirmwareHandoff(file) {
     };
     xhr.onload = () => {
       if (xhr.status === 200) { afterUpload(); return; }
+      if (xhr.status === 401) { hdAuth.setToken(''); hdAuth.login().then(uploadToUpdater); return; }
       let reason = '';
       try { reason = (JSON.parse(xhr.responseText) || {}).error || ''; } catch (e) {}
       // 413 (or a non-JSON body) almost always means a reverse proxy in front of the device
@@ -5085,8 +5236,9 @@ function runFirmwareHandoff(file) {
     let tries = 0;
     setTimeout(waitForApp, 6000);
     function waitForApp() {
-      fetch('/api/status', { cache: 'no-store' })
-        .then(r => { if (r && r.ok) { location.reload(); } else { throw 0; } })
+      // 401 also means the app is back (sessions do not survive a reboot) - reload and log in there.
+      fetch('/api/status', { cache: 'no-store', hdNoAuthPrompt: true })
+        .then(r => { if (r && (r.ok || r.status === 401)) { location.reload(); } else { throw 0; } })
         .catch(() => { if (++tries >= 50) { location.reload(); } else { setTimeout(waitForApp, 1500); } });
     }
   }

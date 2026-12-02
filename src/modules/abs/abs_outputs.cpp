@@ -196,7 +196,9 @@ bool AbsOutputs::setProfile(int profileIndex) {
     return true;
 }
 
-bool AbsOutputs::command(const char *testKey, const char *operationName, char *statusMessage, size_t statusMessageLength) {
+bool AbsOutputs::command(const char *testKey, const char *operationName, char *statusMessage, size_t statusMessageLength,
+                         bool allowUnknownSpeed, bool *speedUnknown) {
+    if (speedUnknown) *speedUnknown = false;
     auto finish = [&](bool succeeded) { if (statusMessage && statusMessageLength) snprintf(statusMessage, statusMessageLength, "%s", statusMessageText); statusDirty = true; return succeeded; };
     int kindIndex = findOutputKindIndex(testKey);
     if (kindIndex < 0 || !operationName) { setStatusMessage("Unknown output"); return finish(false); }
@@ -213,6 +215,23 @@ bool AbsOutputs::command(const char *testKey, const char *operationName, char *s
         if (engineRunning()) { setStatusMessage("Cannot execute test with engine running (%.0f rpm)", (double)engineRpm); return finish(false); }
     } else {
         refreshEngine();    // informational (header), failure is fine
+    }
+    // Wheel-speed interlock for every ABS output (pump + solenoids): fresh read from the ABS, ECM as backup.
+    // 0 km/h is fine (bike on a stand). If neither module answers, ask the operator to confirm first.
+    const bool turningOn = (strcmp(operationName, "on") == 0 || strcmp(operationName, "fire") == 0);
+    if (turningOn) {
+        float speedKmh = 0.0f;
+        const bool speedKnown = UdsHandler::readSpeedForInterlock(speedKmh, 350);
+        if (speedKnown && speedKmh > 0.0f) {
+            setStatusMessage("Blocked: vehicle is moving (%.1f km/h) - %s not started", (double)speedKmh, kindDef.name);
+            return finish(false);
+        }
+        if (!speedKnown && !allowUnknownSpeed) {
+            if (speedUnknown) *speedUnknown = true;
+            setStatusMessage("Wheel speed could not be read (no answer from ABS or ECM) - confirm the bike is stationary");
+            return finish(false);
+        }
+        if (!speedKnown) Serial.printf("[ABS-OUT] Operator confirmed %s with wheel speed UNKNOWN.\n", kindDef.name);
     }
     if (kindDef.mode == ABSO_PULSE && strcmp(operationName, "fire") == 0) {
         if (state.currentState) { setStatusMessage("%s already running", kindDef.name); return finish(false); }
@@ -254,6 +273,18 @@ void AbsOutputs::loop() {
     }
     if (now - lastPollMs >= ABSO_POLL_MS) {
         lastPollMs = now;
+        // Continuous wheel-speed interlock while anything is running: a wheel starting to turn releases all.
+        if (anyOutputActive()) {
+            float speedKmh = 0.0f;
+            if (UdsHandler::readSpeedForInterlock(speedKmh, 300) && speedKmh > 0.0f) {
+                for (uint8_t profilePos = 0; activeProfile() && profilePos < activeProfile()->count; profilePos++) {
+                    int kindIndex = activeProfile()->kinds[profilePos];
+                    if (outputStates[kindIndex].currentState) releaseOutputKind(kindIndex);
+                }
+                setStatusMessage("Wheel movement detected (%.1f km/h) - all ABS tests stopped, control returned to ABS", (double)speedKmh);
+                statusDirty = true;
+            }
+        }
         if (refreshEngine()) {
             statusDirty = true;
             if (engineRunning()) {

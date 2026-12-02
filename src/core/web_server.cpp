@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * File     : src/core/web_server.cpp
- * Project  : ESP32 HD - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
+ * Project  : HD Diag ESP32 - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
  * Copyright: (c) 2026 Henzulea Daniel email: <zulea1@gmail.com>
  * License  : GNU General Public License v3.0 or later (GPL-3.0-or-later) - see LICENSE
  * Version   : see FIRMWARE_VERSION_STR / FIRMWARE_BUILD_NUM_STR in src/config.h
@@ -65,10 +65,27 @@
 #include <WebServer.h>
 #include <Preferences.h>
 #include <nvs_flash.h>
-#include <Update.h>
-#include "ota_helper.h"
+#include "web_auth.h"
+#include "ws_frame.h"
+#include "device_secrets.h"
 
 static WebServer server(80);
+
+// Operator heartbeat ("deadman"): the web UI sends {"action":"heartbeat"} over the WebSocket every second
+// (or POST /api/heartbeat when the WebSocket is down), and every authenticated API call counts too. If an output
+// is energized and nothing has been heard from the operator for OPERATOR_HEARTBEAT_TIMEOUT_MS - e.g. the phone
+// dropped off Wi-Fi without the TCP connection closing - every output is released. See serviceOperatorDeadman().
+static volatile uint32_t s_lastOperatorHeartbeatMs     = 0;
+static const uint32_t    OPERATOR_HEARTBEAT_TIMEOUT_MS = 4000;
+static inline void noteOperatorAlive() { s_lastOperatorHeartbeatMs = millis(); }
+
+// Registers an /api/* route that requires a logged-in session (see web_auth.h).
+static void onApi(const char *uri, HTTPMethod method, WebServer::THandlerFunction handler) {
+    server.on(uri, method, WebAuth::guard(server, [handler]() {
+        noteOperatorAlive();
+        handler();
+    }));
+}
 
 // Escapes a C string for safe embedding in a JSON string literal.
 static void jsonEscapeInto(char *destinationBuffer, size_t destinationCapacity, const char *sourceText) {
@@ -87,6 +104,10 @@ static void jsonEscapeInto(char *destinationBuffer, size_t destinationCapacity, 
 static const size_t MAX_WS_CLIENTS = 4;
 static WiFiClient   wsClients[MAX_WS_CLIENTS];
 static bool         wsClientWasConnected[MAX_WS_CLIENTS] = {false, false, false, false};
+// Per-client receive buffer: frames are parsed only once they have fully arrived (TCP may split them anywhere).
+static const size_t  WS_RX_BUF_SIZE = 512;   // UI commands are < 200 B; anything bigger is a protocol violation
+static uint8_t       wsRxBuf[MAX_WS_CLIENTS][WS_RX_BUF_SIZE];
+static size_t        wsRxLen[MAX_WS_CLIENTS] = {0, 0, 0, 0};
 static volatile bool     live_stream_0200_enabled = false;
 static volatile uint32_t live_stream_0200_module  = HD_ECU_ECM;
 static volatile bool     s_any_ws_client          = false;   // refreshed by the web loop, read by the poller task
@@ -103,7 +124,10 @@ static const size_t BCM_0200_JSON_BUFFER_SIZE = 1536;
 static EcmInputs0200   s_web_ecm_inputs;
 static AbsInputs0200   s_web_abs_inputs;
 static BcmInputs0200   s_web_bcm_inputs;
-static HDDtcRecord s_web_dtcs[16];
+// 123 B per record. 48 records covers what a 256-byte ISO-TP response can carry (63) for any real module;
+// the read_dtc reply flags "list_full" if the buffer filled up.
+static const uint8_t WEB_MAX_DTCS = 48;
+static HDDtcRecord s_web_dtcs[WEB_MAX_DTCS];
 
 // ---- Live DID 0x0200 poller task (own buffers; the web loop only broadcasts finished frames) ----
 static EcmInputs0200     s_poll_ecm;
@@ -327,6 +351,26 @@ static const char *jsonValueAfterKey(const char *jsonText, const char *quotedKey
     return valuePosition;
 }
 
+// Copies the string value of "key" (e.g. "action") into out. Returns false if absent. Handles only the flat
+// {"k":"v",...} objects the web UI sends.
+static bool extractJsonString(const char *jsonText, const char *quotedKey, char *out, size_t outLen) {
+    if (outLen == 0) return false;
+    out[0] = '\0';
+    const char *keyPosition = strstr(jsonText, quotedKey);
+    if (keyPosition == nullptr) return false;
+    const char *p = keyPosition + strlen(quotedKey);
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != ':') return false;
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != '"') return false;
+    p++;
+    size_t n = 0;
+    while (*p && *p != '"' && n + 1 < outLen) out[n++] = *p++;
+    out[n] = '\0';
+    return *p == '"';
+}
+
 static bool extractJsonDidAndState(const char *jsonText, uint16_t &outDid, uint8_t &outState) {
     outDid   = HD_DID_ACT_FUEL_PUMP;
     outState = 1;
@@ -391,12 +435,38 @@ static void checkAndBroadcastAbsOutputsSafeguard() {
     }
 }
 
+// Shared JSON for an actuator command result (WebSocket broadcast + HTTP reply).
+static void formatActuatorResponseJson(char *out, size_t outLen, const char *moduleName, uint32_t targetId,
+                                       bool succeeded, const ActuatorOutputResult &r) {
+    snprintf(out, outLen,
+             "{\"type\":\"actuator_response\",\"module\":\"%s\",\"target_id\":\"0x%03X\",\"ok\":%s,"
+             "\"did\":\"%04X\",\"requested_state\":%u,\"state\":%u,\"pulse_ms\":%u,"
+             "\"got_reply\":%s,\"is_positive\":%s,\"is_negative\":%s,\"rpm_interlock\":%s,\"speed_interlock\":%s,"
+             "\"speed_unknown\":%s,\"nrc\":%u,\"tx_hex\":\"%s\",\"rx_hex\":\"%s\",\"message\":\"%s\"}",
+             moduleName, (unsigned)targetId, succeeded ? "true" : "false",
+             r.did, r.requested_state, r.current_state, (unsigned)r.pulse_duration_ms,
+             r.got_reply ? "true" : "false", r.is_positive ? "true" : "false", r.is_negative ? "true" : "false",
+             r.rpm_interlock ? "true" : "false", r.speed_interlock ? "true" : "false", r.speed_unknown ? "true" : "false",
+             r.nrc, r.tx_frame_hex, r.rx_frame_hex, r.message);
+}
+
 void MainWebServer::processWsActionJson(const char *messageBuffer) {
     if (messageBuffer == nullptr || messageBuffer[0] == '\0') return;
+    noteOperatorAlive();   // any message from the UI proves the operator is still connected
+
+    // Dispatch on the exact "action" (or "cmd") value - not on substrings anywhere in the message.
+    char action[40];
+    if (!extractJsonString(messageBuffer, "\"action\"", action, sizeof(action)) &&
+        !extractJsonString(messageBuffer, "\"cmd\"", action, sizeof(action))) {
+        Serial.println("[WS] Ignoring message without an action.");
+        return;
+    }
+    auto actionIs = [&action](const char *name) { return strcmp(action, name) == 0; };
+    if (actionIs("heartbeat")) return;
 
     // 1A. ABS UDS Service 0x2F Actuator Control (Target CAN ID: 0x7E1):
     //     {"action":"control_abs_output", "did":"0540", "state": 1}
-    if (strstr(messageBuffer, "control_abs_output") != nullptr) {
+    if (actionIs("control_abs_output")) {
         outputs_view_active     = true;
         abs_outputs_view_active = true;
         uint16_t did   = HD_DID_ACT_ABS_PUMP_MOTOR;
@@ -406,29 +476,14 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
             did = HD_DID_ACT_ABS_PUMP_MOTOR;
         }
 
+        // "confirm_speed":1 = the operator acknowledged the "wheel speed could not be read" warning.
+        const bool confirmSpeed = strstr(messageBuffer, "\"confirm_speed\":1") != nullptr ||
+                                  strstr(messageBuffer, "\"confirm_speed\":true") != nullptr;
         ActuatorOutputResult actuatorResult;
-        bool succeeded = UdsHandler::controlAbsActuatorOutput(did, state, actuatorResult, 600);
+        bool succeeded = UdsHandler::controlAbsActuatorOutput(did, state, actuatorResult, 600, confirmSpeed);
 
-        char responseJson[520];
-        snprintf(responseJson, sizeof(responseJson),
-                 "{\"type\":\"actuator_response\",\"module\":\"abs\",\"target_id\":\"0x7E1\",\"ok\":%s,"
-                 "\"did\":\"%04X\",\"requested_state\":%u,\"state\":%u,\"pulse_ms\":%u,"
-                 "\"got_reply\":%s,\"is_positive\":%s,\"is_negative\":%s,\"rpm_interlock\":%s,\"speed_interlock\":%s,"
-                 "\"nrc\":%u,\"tx_hex\":\"%s\",\"rx_hex\":\"%s\",\"message\":\"%s\"}",
-                 succeeded ? "true" : "false",
-                 actuatorResult.did,
-                 actuatorResult.requested_state,
-                 actuatorResult.current_state,
-                 actuatorResult.pulse_duration_ms,
-                 actuatorResult.got_reply ? "true" : "false",
-                 actuatorResult.is_positive ? "true" : "false",
-                 actuatorResult.is_negative ? "true" : "false",
-                 actuatorResult.rpm_interlock ? "true" : "false",
-                 actuatorResult.speed_interlock ? "true" : "false",
-                 actuatorResult.nrc,
-                 actuatorResult.tx_frame_hex,
-                 actuatorResult.rx_frame_hex,
-                 actuatorResult.message);
+        char responseJson[560];
+        formatActuatorResponseJson(responseJson, sizeof(responseJson), "abs", HD_ECU_ABS, succeeded, actuatorResult);
         broadcastWsJson(responseJson);
 
         last_voltage_check_ms = millis();
@@ -436,7 +491,7 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
     }
 
     // 1B. ABS Failsafe Cleanup: {"action":"cleanup_abs_outputs"}
-    if (strstr(messageBuffer, "cleanup_abs_outputs") != nullptr) {
+    if (actionIs("cleanup_abs_outputs")) {
         abs_outputs_view_active = false;
         outputs_view_active     = false;
         UdsHandler::cleanupAbsActuatorOutputs();
@@ -447,7 +502,7 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
     }
 
     // 1C. Enter ABS Outputs View Notification: {"action":"enter_abs_outputs"}
-    if (strstr(messageBuffer, "enter_abs_outputs") != nullptr) {
+    if (actionIs("enter_abs_outputs")) {
         outputs_view_active     = true;
         abs_outputs_view_active = true;
         settings.active_module_id = HD_ECU_ABS;
@@ -461,7 +516,7 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
     }
 
     // 1D. ECM UDS Service 0x2F Actuator Control: {"action":"control_output", "did":"0502", "state": 1}
-    if (strstr(messageBuffer, "control_output") != nullptr) {
+    if (actionIs("control_output")) {
         outputs_view_active = true;
         uint16_t did   = HD_DID_ACT_FUEL_PUMP;
         uint8_t  state = 1;
@@ -472,26 +527,8 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
             abs_outputs_view_active = true;
             ActuatorOutputResult absActuatorResult;
             bool absSucceeded = UdsHandler::controlAbsActuatorOutput(did, state, absActuatorResult, 600);
-            char absResponseJson[520];
-            snprintf(absResponseJson, sizeof(absResponseJson),
-                     "{\"type\":\"actuator_response\",\"module\":\"abs\",\"target_id\":\"0x7E1\",\"ok\":%s,"
-                     "\"did\":\"%04X\",\"requested_state\":%u,\"state\":%u,\"pulse_ms\":%u,"
-                     "\"got_reply\":%s,\"is_positive\":%s,\"is_negative\":%s,\"rpm_interlock\":%s,\"speed_interlock\":%s,"
-                     "\"nrc\":%u,\"tx_hex\":\"%s\",\"rx_hex\":\"%s\",\"message\":\"%s\"}",
-                     absSucceeded ? "true" : "false",
-                     absActuatorResult.did,
-                     absActuatorResult.requested_state,
-                     absActuatorResult.current_state,
-                     absActuatorResult.pulse_duration_ms,
-                     absActuatorResult.got_reply ? "true" : "false",
-                     absActuatorResult.is_positive ? "true" : "false",
-                     absActuatorResult.is_negative ? "true" : "false",
-                     absActuatorResult.rpm_interlock ? "true" : "false",
-                     absActuatorResult.speed_interlock ? "true" : "false",
-                     absActuatorResult.nrc,
-                     absActuatorResult.tx_frame_hex,
-                     absActuatorResult.rx_frame_hex,
-                     absActuatorResult.message);
+            char absResponseJson[560];
+            formatActuatorResponseJson(absResponseJson, sizeof(absResponseJson), "abs", HD_ECU_ABS, absSucceeded, absActuatorResult);
             broadcastWsJson(absResponseJson);
             return;
         }
@@ -502,7 +539,7 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
     }
 
     // 2. Failsafe Cleanup: {"action":"cleanup_outputs"}
-    if (strstr(messageBuffer, "cleanup_outputs") != nullptr) {
+    if (actionIs("cleanup_outputs")) {
         outputs_view_active = false;
         uint32_t targetModuleId = (settings.active_module_id != 0) ? settings.active_module_id : HD_ECU_ECM;
         if (abs_outputs_view_active || targetModuleId == HD_ECU_ABS || UdsHandler::isAbsOutputsPageActive()) {
@@ -527,7 +564,7 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
     }
 
     // 3. Enter Outputs View Notification: {"action":"enter_outputs"}
-    if (strstr(messageBuffer, "enter_outputs") != nullptr) {
+    if (actionIs("enter_outputs")) {
         outputs_view_active = true;
         uint32_t targetModuleId = (settings.active_module_id != 0) ? settings.active_module_id : HD_ECU_ECM;
         last_voltage_check_ms = millis();
@@ -540,33 +577,135 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
     }
 
     // 4. Live Stream DID 0x0200 Start / Stop (Supports ECM 0x7E0, ABS 0x7E1, and BCM 0x7E2)
-    if (strstr(messageBuffer, "start_stream") != nullptr || strstr(messageBuffer, "0200") != nullptr) {
-        if (strstr(messageBuffer, "\"abs\"") != nullptr || strstr(messageBuffer, "\"ABS\"") != nullptr || strstr(messageBuffer, "7E1") != nullptr) {
-            live_stream_0200_module = HD_ECU_ABS;
-        } else if (strstr(messageBuffer, "\"bcm\"") != nullptr || strstr(messageBuffer, "\"BCM\"") != nullptr || strstr(messageBuffer, "7E2") != nullptr) {
-            live_stream_0200_module = HD_ECU_BCM;
-        } else if (strstr(messageBuffer, "\"ecm\"") != nullptr || strstr(messageBuffer, "\"ECM\"") != nullptr || strstr(messageBuffer, "7E0") != nullptr) {
-            live_stream_0200_module = HD_ECU_ECM;
-        } else if (strstr(messageBuffer, "7D0") != nullptr) {
-            live_stream_0200_module = HD_ECU_SCM;
-        } else if (strstr(messageBuffer, "7E3") != nullptr) {
-            live_stream_0200_module = HD_ECU_LHC;
-        } else if (strstr(messageBuffer, "7E5") != nullptr) {
-            live_stream_0200_module = HD_ECU_RHC;
-        } else if (strstr(messageBuffer, "7E7") != nullptr) {
-            live_stream_0200_module = HD_ECU_EHCU;
-        } else if (strstr(messageBuffer, "7F2") != nullptr) {
-            live_stream_0200_module = HD_ECU_SPEEDO;
-        } else if (settings.active_module_id != 0) {
-            live_stream_0200_module = settings.active_module_id;
+    if (actionIs("start_stream") || actionIs("stop_stream")) {
+        // Target module: "module":"abs|bcm|ecm" or "id":"0x7E1", else the active module.
+        char moduleText[12], idText[12];
+        extractJsonString(messageBuffer, "\"module\"", moduleText, sizeof(moduleText));
+        extractJsonString(messageBuffer, "\"id\"", idText, sizeof(idText));
+        const uint32_t idValue = idText[0] ? (uint32_t)strtoul(idText, nullptr, 16) : 0;
+        if (strcasecmp(moduleText, "abs") == 0)      live_stream_0200_module = HD_ECU_ABS;
+        else if (strcasecmp(moduleText, "bcm") == 0) live_stream_0200_module = HD_ECU_BCM;
+        else if (strcasecmp(moduleText, "ecm") == 0) live_stream_0200_module = HD_ECU_ECM;
+        else if (idValue == HD_ECU_ABS || idValue == HD_ECU_BCM || idValue == HD_ECU_ECM || idValue == HD_ECU_SCM ||
+                 idValue == HD_ECU_LHC || idValue == HD_ECU_RHC || idValue == HD_ECU_EHCU || idValue == HD_ECU_SPEEDO)
+            live_stream_0200_module = idValue;
+        else if (settings.active_module_id != 0)     live_stream_0200_module = settings.active_module_id;
+        MainWebServer::setLiveStream0200(actionIs("start_stream"));
+        return;
+    }
+    Serial.printf("[WS] Unknown action '%s' ignored.\n", action);
+}
+
+// ----------------------------------------------------------------------------
+// Failsafe: return every actuator / service session to the ECUs.
+// Used when the operator's WebSocket disconnects or closes, and by the heartbeat deadman.
+// ----------------------------------------------------------------------------
+static bool anyOutputEnergized() {
+    return EcmOutputs::anyOutputActive() || BcmOutputs::anyOutputActive() || AbsOutputs::anyOutputActive() ||
+           SpdoOutputs::anyOutputActive() || UdsHandler::isAnyActuatorActive();
+}
+
+static bool anyServiceSessionActive() {
+    return abs_outputs_view_active || UdsHandler::isAbsOutputsPageActive() || anyOutputEnergized() ||
+           EcmOutputs::pageActive() || BcmOutputs::pageActive() || AbsOutputs::pageActive() || SpdoOutputs::pageActive() ||
+           EcmSpecial::pageActive() || BcmSpecial::pageActive() || AbsSpecial::pageActive() || SpdoSpecial::pageActive() ||
+           RadSpecial::pageActive() || LhcSpecial::pageActive() || ProcRunner::isActive();
+}
+
+static void failsafeReleaseAll(const char *reason) {
+    Serial.printf("[FAILSAFE] %s -> returning all outputs to the ECUs + default session.\n", reason);
+    outputs_view_active = false;
+    if (abs_outputs_view_active || UdsHandler::isAbsOutputsPageActive()) {
+        abs_outputs_view_active = false;
+        UdsHandler::cleanupAbsActuatorOutputs();   // 04 2F 05 40 00.. + 02 10 01, stops 02 3E 80
+    }
+    // Each module only if it has something open, so an idle module sees no extra bus traffic.
+    if (EcmOutputs::pageActive()  || EcmOutputs::anyOutputActive())  EcmOutputs::exitPage("failsafe");
+    if (BcmOutputs::pageActive()  || BcmOutputs::anyOutputActive())  BcmOutputs::exitPage("failsafe");
+    if (AbsOutputs::pageActive()  || AbsOutputs::anyOutputActive())  AbsOutputs::exitPage("failsafe");
+    if (SpdoOutputs::pageActive() || SpdoOutputs::anyOutputActive()) SpdoOutputs::exitPage("failsafe");
+    if (EcmSpecial::pageActive())  EcmSpecial::exitPage("failsafe");
+    if (BcmSpecial::pageActive())  BcmSpecial::exitPage("failsafe");
+    if (AbsSpecial::pageActive())  AbsSpecial::exitPage("failsafe");
+    if (SpdoSpecial::pageActive()) SpdoSpecial::exitPage("failsafe");
+    if (RadSpecial::pageActive())  RadSpecial::exitPage("failsafe");
+    if (LhcSpecial::pageActive())  LhcSpecial::exitPage("failsafe");
+    if (ProcRunner::isActive())    ProcRunner::abort(reason, nullptr, 0);
+}
+
+// Deadman: an energized output with no sign of life from the operator for OPERATOR_HEARTBEAT_TIMEOUT_MS is released.
+// (Guided procedures are not cut by the deadman - the operator may be pumping the brake lever with the phone
+// locked - but they are still aborted when the WebSocket disconnects.)
+static void serviceOperatorDeadman() {
+    static bool wasEnergized = false;
+    const bool energized = anyOutputEnergized();
+    if (energized && !wasEnergized) noteOperatorAlive();   // the command that switched it on counts as alive
+    wasEnergized = energized;
+    if (!energized) return;
+    if ((uint32_t)(millis() - s_lastOperatorHeartbeatMs) < OPERATOR_HEARTBEAT_TIMEOUT_MS) return;
+    failsafeReleaseAll("operator heartbeat lost (no contact from the web UI for 4 s)");
+    wasEnergized = false;
+    MainWebServer::broadcastWsJson("{\"type\":\"failsafe\",\"reason\":\"heartbeat\","
+                                   "\"message\":\"Lost contact with the web UI for 4 s - all outputs were returned to the ECUs.\"}");
+}
+
+// Reads what has arrived from one WebSocket client and handles every COMPLETE frame (RFC 6455). Partial frames
+// stay buffered until the rest arrives. Oversized, unmasked or fragmented client frames close the connection.
+static void closeWsClient(size_t clientIndex, const char *why) {
+    Serial.printf("[WS] Closing client %u: %s\n", (unsigned)clientIndex, why);
+    const uint8_t closeFrame[2] = {0x88, 0x00};
+    wsClients[clientIndex].write(closeFrame, 2);
+    wsClients[clientIndex].stop();
+    wsClientWasConnected[clientIndex] = false;
+    wsRxLen[clientIndex] = 0;
+    if (anyServiceSessionActive()) failsafeReleaseAll("WebSocket closed");
+}
+
+static void pumpWsClient(size_t clientIndex) {
+    WiFiClient &client = wsClients[clientIndex];
+    uint8_t *buf = wsRxBuf[clientIndex];
+    size_t &len = wsRxLen[clientIndex];
+
+    int avail = client.available();
+    if (avail > 0) {
+        size_t room = WS_RX_BUF_SIZE - len;
+        if (room == 0) { closeWsClient(clientIndex, "receive buffer overflow"); return; }
+        int got = client.read(buf + len, ((size_t)avail < room) ? (size_t)avail : room);
+        if (got > 0) len += (size_t)got;
+    }
+
+    while (len >= 2) {
+        WsFrame::Info frame;
+        const WsFrame::Result result = WsFrame::parse(buf, len, WS_RX_BUF_SIZE, frame);
+        if (result == WsFrame::Result::NeedMore) return;            // wait for the rest of the frame
+        if (result == WsFrame::Result::Error) { closeWsClient(clientIndex, frame.error); return; }
+        const bool    fin        = frame.fin;
+        const uint8_t opcode     = frame.opcode;
+        const size_t  headerLen  = frame.headerLen;
+        const size_t  payloadLen = frame.payloadLen;
+        uint8_t      *payload    = buf + headerLen;
+
+        if (!fin || opcode == 0x00) {
+            closeWsClient(clientIndex, "fragmented frames not supported"); return;
         }
-        if (strstr(messageBuffer, "stop_stream") != nullptr) {
-            MainWebServer::setLiveStream0200(false);
-        } else {
-            MainWebServer::setLiveStream0200(true);
-        }
-    } else if (strstr(messageBuffer, "stop_stream") != nullptr) {
-        MainWebServer::setLiveStream0200(false);
+        if (opcode == 0x08) {                                      // Close
+            closeWsClient(clientIndex, "closed by the client"); return;
+        } else if (opcode == 0x09) {                               // Ping -> Pong with the same payload
+            if (payloadLen <= 125) {
+                uint8_t pongHeader[2] = {0x8A, (uint8_t)payloadLen};
+                client.write(pongHeader, 2);
+                if (payloadLen) client.write(payload, payloadLen);
+            }
+        } else if (opcode == 0x01) {                               // Text command from the web UI
+            char message[WS_RX_BUF_SIZE];
+            memcpy(message, payload, payloadLen);
+            message[payloadLen] = '\0';
+            MainWebServer::processWsActionJson(message);
+        }                                                          // 0x0A Pong and binary frames: ignored
+
+        const size_t consumed = headerLen + payloadLen;
+        memmove(buf, buf + consumed, len - consumed);
+        len -= consumed;
     }
 }
 
@@ -575,87 +714,16 @@ static void serviceWsClients() {
         bool currentlyConnected = (wsClients[clientIndex] && wsClients[clientIndex].connected());
         if (!currentlyConnected && wsClientWasConnected[clientIndex]) {
             wsClientWasConnected[clientIndex] = false;
+            wsRxLen[clientIndex] = 0;
             Serial.println("[WS] WebSocket client disconnected.");
-            // Failsafe Requirement: If WebSocket drops while ABS or ECM outputs view or any actuator is active,
-            // immediately execute ReturnControlToECU + Default Session (02 10 01) + Stop TesterPresent!
-            if (abs_outputs_view_active || UdsHandler::isAbsOutputsPageActive()) {
-                abs_outputs_view_active = false;
-                outputs_view_active     = false;
-                Serial.println("[WS-FAILSAFE] Connection dropped during ABS actuator testing -> Sending 04 2F 05 40 00 00 00 00 + 02 10 01 to 0x7E1 & stopping 02 3E 80!");
-                UdsHandler::cleanupAbsActuatorOutputs();
-            } else if (EcmOutputs::pageActive() || EcmOutputs::anyOutputActive() || BcmOutputs::pageActive() || BcmOutputs::anyOutputActive() || AbsOutputs::pageActive() || AbsOutputs::anyOutputActive() || SpdoOutputs::pageActive() || SpdoOutputs::anyOutputActive() || BcmSpecial::pageActive() || AbsSpecial::pageActive() || SpdoSpecial::pageActive() || RadSpecial::pageActive() || LhcSpecial::pageActive()) {
-                outputs_view_active = false;
-                uint32_t targetModuleId = (settings.active_module_id != 0) ? settings.active_module_id : HD_ECU_ECM;
-                Serial.println("[WS-FAILSAFE] Connection dropped during actuator testing -> Executing 7-DID cleanup + 02 10 01!");
-                EcmOutputs::exitPage("failsafe");
-                BcmOutputs::exitPage("failsafe");
-                AbsOutputs::exitPage("failsafe");
-                SpdoOutputs::exitPage("failsafe");
-                EcmSpecial::exitPage("failsafe");
-                BcmSpecial::exitPage("failsafe");
-                AbsSpecial::exitPage("failsafe");
-                SpdoSpecial::exitPage("failsafe");
-                RadSpecial::exitPage("failsafe");
-                LhcSpecial::exitPage("failsafe");
-            }
+            // Failsafe: the operator's WebSocket dropped while something was running -> return control to the
+            // ECUs (ReturnControlToECU + Default Session 02 10 01 + stop TesterPresent).
+            if (anyServiceSessionActive()) failsafeReleaseAll("WebSocket connection dropped");
         }
 
         if (currentlyConnected) {
             wsClientWasConnected[clientIndex] = true;
-            while (wsClients[clientIndex].available() >= 2) {
-                uint8_t frameFirstByte = wsClients[clientIndex].read();
-                uint8_t frameSecondByte = wsClients[clientIndex].read();
-                uint8_t opcode = frameFirstByte & 0x0F;
-                bool masked = (frameSecondByte & 0x80) != 0;
-                uint64_t framePayloadLength = frameSecondByte & 0x7F;
-
-                if (framePayloadLength == 126 && wsClients[clientIndex].available() >= 2) {
-                    framePayloadLength = ((uint16_t)wsClients[clientIndex].read() << 8) | wsClients[clientIndex].read();
-                }
-                uint8_t maskKey[4] = {0, 0, 0, 0};
-                if (masked) {
-                    for (int maskByteIndex = 0; maskByteIndex < 4 && wsClients[clientIndex].available(); maskByteIndex++) {
-                        maskKey[maskByteIndex] = wsClients[clientIndex].read();
-                    }
-                }
-                char messageBuffer[224] = {0};
-                for (size_t payloadByteIndex = 0; payloadByteIndex < framePayloadLength && wsClients[clientIndex].available(); payloadByteIndex++) {
-                    uint8_t decodedByte = wsClients[clientIndex].read();
-                    if (masked) decodedByte ^= maskKey[payloadByteIndex % 4];
-                    if (payloadByteIndex < sizeof(messageBuffer) - 1) messageBuffer[payloadByteIndex] = (char)decodedByte;
-                }
-
-                if (opcode == 0x08) { // Connection Close
-                    wsClients[clientIndex].stop();
-                    wsClientWasConnected[clientIndex] = false;
-                    if (abs_outputs_view_active || UdsHandler::isAbsOutputsPageActive()) {
-                        abs_outputs_view_active = false;
-                        outputs_view_active     = false;
-                        Serial.println("[WS-FAILSAFE] Client closed WebSocket during ABS actuator testing -> Sending 04 2F 05 40 00 00 00 00 + 02 10 01 to 0x7E1!");
-                        UdsHandler::cleanupAbsActuatorOutputs();
-                    } else if (EcmOutputs::pageActive() || EcmOutputs::anyOutputActive() || BcmOutputs::pageActive() || BcmOutputs::anyOutputActive() || AbsOutputs::pageActive() || AbsOutputs::anyOutputActive() || SpdoOutputs::pageActive() || SpdoOutputs::anyOutputActive() || BcmSpecial::pageActive() || AbsSpecial::pageActive() || SpdoSpecial::pageActive() || RadSpecial::pageActive() || LhcSpecial::pageActive()) {
-                        outputs_view_active = false;
-                        uint32_t targetModuleId = (settings.active_module_id != 0) ? settings.active_module_id : HD_ECU_ECM;
-                        Serial.println("[WS-FAILSAFE] Client closed WebSocket during actuator testing -> Executing 7-DID cleanup + 02 10 01!");
-                        EcmOutputs::exitPage("failsafe");
-                        BcmOutputs::exitPage("failsafe");
-                        AbsOutputs::exitPage("failsafe");
-                        SpdoOutputs::exitPage("failsafe");
-                        EcmSpecial::exitPage("failsafe");
-                        BcmSpecial::exitPage("failsafe");
-                        AbsSpecial::exitPage("failsafe");
-                        SpdoSpecial::exitPage("failsafe");
-                        RadSpecial::exitPage("failsafe");
-                        LhcSpecial::exitPage("failsafe");
-                    }
-                    break;
-                } else if (opcode == 0x09) { // Ping -> Pong
-                    uint8_t pongFrame[2] = {0x8A, 0x00};
-                    wsClients[clientIndex].write(pongFrame, 2);
-                } else if (opcode == 0x01) { // Text Command from Web UI
-                    MainWebServer::processWsActionJson(messageBuffer);
-                }
-            }
+            pumpWsClient(clientIndex);
         }
     }
 }
@@ -914,6 +982,7 @@ void MainWebServer::setLiveStream0200(bool enableStreaming) {
 void MainWebServer::handleClient() {
     server.handleClient();
     serviceWsClients();
+    serviceOperatorDeadman();
 
     // 1. Service non-blocking asynchronous pulse timers for UDS 0x2F actuators
     //    (e.g., 1000ms auto-reset for ABS Pump Motor 0x0540 on 0x7E1, 2000ms for Fuel Pump 0x0502 on 0x7E0)
@@ -1150,13 +1219,21 @@ static uint8_t bcmHexToBytes(const char *hex, uint8_t *out, uint8_t maxBytes) {
 // /api/lhc/special/* handlers below just delegate to it.
 
 void MainWebServer::init() {
-    const char *headerKeys[] = {"Upgrade", "Connection", "Sec-WebSocket-Key", "If-None-Match"};
-    server.collectHeaders(headerKeys, 4);
+    const char *headerKeys[] = {"Upgrade", "Connection", "Sec-WebSocket-Key", "If-None-Match",
+                                WebAuth::AUTH_HEADER_KEYS[0], WebAuth::AUTH_HEADER_KEYS[1], WebAuth::AUTH_HEADER_KEYS[2]};
+    server.collectHeaders(headerKeys, sizeof(headerKeys) / sizeof(headerKeys[0]));
+    WebAuth::registerRoutes(server);   // /api/login, /api/logout (public)
+    onApi("/api/heartbeat", HTTP_POST, []() {   // HTTP fallback for the operator deadman (onApi notes it)
+        server.send(200, "application/json", "{\"ok\":true}");
+    });
 
     // ------------------------------------------------------------------------
     // 0. GET /ws - RFC 6455 WebSocket Upgrade Endpoint for Live Telemetry
     // ------------------------------------------------------------------------
     server.on("/ws", HTTP_GET, []() {
+        // Browsers cannot set headers on a WebSocket upgrade: the session token comes as ?t=<token>.
+        // The Origin check inside isAuthorized() also blocks cross-site WebSocket hijacking.
+        if (!WebAuth::require(server, true)) return;
         if (!server.hasHeader("Sec-WebSocket-Key")) {
             server.send(400, "text/plain", "WebSocket Upgrade Required");
             return;
@@ -1186,6 +1263,7 @@ void MainWebServer::init() {
                 if (!wsClients[i] || !wsClients[i].connected()) {
                     wsClients[i] = client;
                     wsClientWasConnected[i] = true;
+                    wsRxLen[i] = 0;
                     stored = true;
                     break;
                 }
@@ -1194,6 +1272,7 @@ void MainWebServer::init() {
                 wsClients[0].stop();
                 wsClients[0] = client;
                 wsClientWasConnected[0] = true;
+                wsRxLen[0] = 0;
             }
             Serial.println("[WS] Client connected to /ws telemetry stream.");
         }
@@ -1240,7 +1319,7 @@ void MainWebServer::init() {
     // ------------------------------------------------------------------------
     // 2. GET /api/status - Device & HD Diagnostic Session Telemetry
     // ------------------------------------------------------------------------
-    server.on("/api/status", HTTP_GET, []() {
+    onApi("/api/status", HTTP_GET, []() {
         SystemMetrics snap;
         if (xSemaphoreTake(metricsMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
             snap = metrics;
@@ -1360,8 +1439,8 @@ void MainWebServer::init() {
         server.send(200, "application/json", json);
     };
 
-    server.on("/api/module/select", HTTP_POST, handleModuleSelect);
-    server.on("/api/uds/module/select", HTTP_POST, handleModuleSelect);
+    onApi("/api/module/select", HTTP_POST, handleModuleSelect);
+    onApi("/api/uds/module/select", HTTP_POST, handleModuleSelect);
 
     // ------------------------------------------------------------------------
     // 4. POST /api/module/exit (and /api/uds/module/exit) - Exit Module
@@ -1396,8 +1475,8 @@ void MainWebServer::init() {
         server.send(200, "application/json", "{\"ok\":true,\"tester_present\":false}");
     };
 
-    server.on("/api/module/exit", HTTP_POST, handleModuleExit);
-    server.on("/api/uds/module/exit", HTTP_POST, handleModuleExit);
+    onApi("/api/module/exit", HTTP_POST, handleModuleExit);
+    onApi("/api/uds/module/exit", HTTP_POST, handleModuleExit);
 
     // ------------------------------------------------------------------------
     // 5. POST /api/uds/read_did - Single Synchronous DID Query (with auto-retry)
@@ -1492,7 +1571,7 @@ void MainWebServer::init() {
         );
         server.send(200, "application/json", json);
     };
-    server.on("/api/uds/read_did", HTTP_POST, handleReadSingleDid);
+    onApi("/api/uds/read_did", HTTP_POST, handleReadSingleDid);
     // ------------------------------------------------------------------------
     // Read ECU Information (database driven, see ecu_info.h)
     //     POST /api/ecu/info/plan?id=0x7E2          -> item list chosen from the module identification string
@@ -1507,30 +1586,30 @@ void MainWebServer::init() {
         }
         return moduleId;
     };
-    server.on("/api/ecu/info/plan", HTTP_POST, [ecuInfoModuleId]() {
+    onApi("/api/ecu/info/plan", HTTP_POST, [ecuInfoModuleId]() {
         char *responseBuffer = g_apiBufMed;
         MainWebServer::setLiveStream0200(false);
         EcuInfo::plan(ecuInfoModuleId(), responseBuffer, sizeof(g_apiBufMed));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecu/vin", HTTP_POST, [ecuInfoModuleId]() {
+    onApi("/api/ecu/vin", HTTP_POST, [ecuInfoModuleId]() {
         char *responseBuffer = g_apiBufSmall;
         EcuInfo::vinJson(ecuInfoModuleId(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecu/info/item", HTTP_POST, [ecuInfoModuleId]() {
+    onApi("/api/ecu/info/item", HTTP_POST, [ecuInfoModuleId]() {
         char *responseBuffer = g_apiBufSmall;
         int itemIndex = server.hasArg("i") ? server.arg("i").toInt() : 0;
         EcuInfo::item(ecuInfoModuleId(), (uint8_t)(itemIndex < 0 ? 0 : itemIndex), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
 
-    server.on("/api/uds/read_did", HTTP_GET, handleReadSingleDid);
+    onApi("/api/uds/read_did", HTTP_GET, handleReadSingleDid);
 
     // ------------------------------------------------------------------------
     // 5.2 POST /api/uds/ecu_info - Sequential DID Query: 0xF1EF, 0xF1EA, 0xF1ED, 0xF1EE
     // ------------------------------------------------------------------------
-    server.on("/api/uds/ecu_info", HTTP_POST, []() {
+    onApi("/api/uds/ecu_info", HTTP_POST, []() {
         uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : 0x7E0;
         if (server.hasArg("id")) {
             String moduleIdArgText = server.arg("id");
@@ -1596,7 +1675,7 @@ void MainWebServer::init() {
     // ------------------------------------------------------------------------
     // 5.5 POST /api/uds/search_modules - Broadcast TesterPresent (0x7DF) Scan
     // ------------------------------------------------------------------------
-    server.on("/api/uds/search_modules", HTTP_POST, []() {
+    onApi("/api/uds/search_modules", HTTP_POST, []() {
         Serial.println("[WEB] POST /api/uds/search_modules -> Initiating 4000 ms CAN broadcast scan (0x7DF)");
         uint32_t detectedModuleIds[16] = {0};
         uint8_t count = 0;
@@ -1656,7 +1735,7 @@ void MainWebServer::init() {
     // 5.6 POST /api/uds/scan_all_dtc - Single-Button Broadcast Discovery + DTC Scan
     //     Detects all responding HD ECUs (0x7DF) and reads DTC count (0x19) for each
     // ------------------------------------------------------------------------
-    server.on("/api/uds/scan_all_dtc", HTTP_POST, []() {
+    onApi("/api/uds/scan_all_dtc", HTTP_POST, []() {
         Serial.println("[WEB] POST /api/uds/scan_all_dtc -> Detecting responding modules (0x7DF) and scanning DTCs (0x19)...");
         UdsHandler::setDiagnosticSequenceActive(true);
 
@@ -1682,7 +1761,7 @@ void MainWebServer::init() {
             uint32_t moduleId = detectedModuleIds[i];
             delay(50);
             uint8_t dtcCount = 0;
-            bool responded = UdsHandler::readDtcSynchronous(moduleId, s_web_dtcs, 16, &dtcCount, 1200);
+            bool responded = UdsHandler::readDtcSynchronous(moduleId, s_web_dtcs, WEB_MAX_DTCS, &dtcCount, 1200);
             if (!responded) dtcCount = 0;
             totalDtcCount += dtcCount;
 
@@ -1725,7 +1804,7 @@ void MainWebServer::init() {
     // ------------------------------------------------------------------------
     // 6. POST /api/uds/read_dtc - Read Diagnostic Trouble Codes (Service 0x19)
     // ------------------------------------------------------------------------
-    server.on("/api/uds/read_dtc", HTTP_POST, []() {
+    onApi("/api/uds/read_dtc", HTTP_POST, []() {
         uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : 0x7E0;
         if (server.hasArg("id")) {
             String moduleIdArgText = server.arg("id");
@@ -1739,7 +1818,7 @@ void MainWebServer::init() {
         Serial.printf("[WEB] POST /api/uds/read_dtc -> Reading DTCs from ECU 0x%03X\n", target_id);
 
         uint8_t count = 0;
-        bool responded = UdsHandler::readDtcSynchronous(target_id, s_web_dtcs, 16, &count, 1200);
+        bool responded = UdsHandler::readDtcSynchronous(target_id, s_web_dtcs, WEB_MAX_DTCS, &count, 1200);
 
         char modHex[10];
         snprintf(modHex, sizeof(modHex), "0x%03X", target_id);
@@ -1756,7 +1835,7 @@ void MainWebServer::init() {
         json.reserve(count * 180 + 160);
         json = "{\"ok\":true,\"module_id\":\"" + String(modHex) + "\",";
         json += "\"module_name\":\"" + String(lookupModuleName(target_id)) + "\",";
-        json += "\"count\":" + String(count) + ",\"dtcs\":[";
+        json += "\"count\":" + String(count) + ",\"list_full\":" + String(count >= WEB_MAX_DTCS ? "true" : "false") + ",\"dtcs\":[";
 
         for (uint8_t i = 0; i < count; i++) {
             if (i > 0) json += ",";
@@ -1773,7 +1852,7 @@ void MainWebServer::init() {
     // ------------------------------------------------------------------------
     // 7. POST /api/uds/clear_dtc - Clear Diagnostic Trouble Codes (Service 0x14)
     // ------------------------------------------------------------------------
-    server.on("/api/uds/clear_dtc", HTTP_POST, []() {
+    onApi("/api/uds/clear_dtc", HTTP_POST, []() {
         uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : 0x7E0;
         if (server.hasArg("id")) {
             String moduleIdArgText = server.arg("id");
@@ -1955,10 +2034,10 @@ void MainWebServer::init() {
         );
         server.send(200, "application/json", errJson);
     };
-    server.on("/api/uds/inputs", HTTP_POST, handleReadModuleInputs);
-    server.on("/api/uds/inputs", HTTP_GET, handleReadModuleInputs);
+    onApi("/api/uds/inputs", HTTP_POST, handleReadModuleInputs);
+    onApi("/api/uds/inputs", HTTP_GET, handleReadModuleInputs);
 
-    server.on("/api/uds/inputs/stream", HTTP_POST, []() {
+    onApi("/api/uds/inputs/stream", HTTP_POST, []() {
         bool enable = true;
         if (server.hasArg("enable")) {
             String e = server.arg("enable");
@@ -1968,7 +2047,7 @@ void MainWebServer::init() {
         server.send(200, "application/json", enable ? "{\"ok\":true,\"streaming\":true}" : "{\"ok\":true,\"streaming\":false}");
     });
 
-    server.on("/api/uds/outputs", HTTP_POST, []() {
+    onApi("/api/uds/outputs", HTTP_POST, []() {
         uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : HD_ECU_ECM;
         if (server.hasArg("id")) {
             String moduleIdArgText = server.arg("id");
@@ -2004,41 +2083,21 @@ void MainWebServer::init() {
         bool succeeded = false;
         if (target_id == HD_ECU_ABS || did == HD_DID_ACT_ABS_PUMP_MOTOR) {
             abs_outputs_view_active = true;
-            succeeded = UdsHandler::controlAbsActuatorOutput(did, state, actuatorResult, 600);
+            const bool confirmSpeed = server.hasArg("confirm_speed") && server.arg("confirm_speed") == "1";
+            succeeded = UdsHandler::controlAbsActuatorOutput(did, state, actuatorResult, 600, confirmSpeed);
         } else {
             succeeded = UdsHandler::controlActuatorOutput(target_id, did, state, actuatorResult, 550);
         }
 
-        char respJson[520];
-        snprintf(
-            respJson,
-            sizeof(respJson),
-            "{\"type\":\"actuator_response\",\"module\":\"%s\",\"target_id\":\"0x%03X\",\"ok\":%s,"
-            "\"did\":\"%04X\",\"requested_state\":%u,\"state\":%u,\"pulse_ms\":%u,"
-            "\"got_reply\":%s,\"is_positive\":%s,\"is_negative\":%s,\"rpm_interlock\":%s,\"speed_interlock\":%s,"
-            "\"nrc\":%u,\"tx_hex\":\"%s\",\"rx_hex\":\"%s\",\"message\":\"%s\"}",
-            (target_id == HD_ECU_ABS || did == HD_DID_ACT_ABS_PUMP_MOTOR) ? "abs" : "ecm",
-            (target_id == HD_ECU_ABS || did == HD_DID_ACT_ABS_PUMP_MOTOR) ? HD_ECU_ABS : target_id,
-            succeeded ? "true" : "false",
-            actuatorResult.did,
-            actuatorResult.requested_state,
-            actuatorResult.current_state,
-            actuatorResult.pulse_duration_ms,
-            actuatorResult.got_reply ? "true" : "false",
-            actuatorResult.is_positive ? "true" : "false",
-            actuatorResult.is_negative ? "true" : "false",
-            actuatorResult.rpm_interlock ? "true" : "false",
-            actuatorResult.speed_interlock ? "true" : "false",
-            actuatorResult.nrc,
-            actuatorResult.tx_frame_hex,
-            actuatorResult.rx_frame_hex,
-            actuatorResult.message
-        );
+        const bool isAbs = (target_id == HD_ECU_ABS || did == HD_DID_ACT_ABS_PUMP_MOTOR);
+        char respJson[560];
+        formatActuatorResponseJson(respJson, sizeof(respJson), isAbs ? "abs" : "ecm", isAbs ? HD_ECU_ABS : target_id,
+                                   succeeded, actuatorResult);
         MainWebServer::broadcastWsJson(respJson);
         server.send(200, "application/json", respJson);
     });
 
-    server.on("/api/uds/outputs/cleanup", HTTP_POST, []() {
+    onApi("/api/uds/outputs/cleanup", HTTP_POST, []() {
         uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : HD_ECU_ECM;
         if (server.hasArg("module") && server.arg("module").equalsIgnoreCase("abs")) {
             target_id = HD_ECU_ABS;
@@ -2077,7 +2136,7 @@ void MainWebServer::init() {
     //     POST /api/ecm/outputs/exit          -> return control of everything + default session
     //     POST /api/ecm/outputs/profile       -> set=<n> (manual) or set=auto
     // ------------------------------------------------------------------------
-    server.on("/api/ecm/outputs", HTTP_GET, []() {
+    onApi("/api/ecm/outputs", HTTP_GET, []() {
         char *responseBuffer = g_apiBufMed;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[96];
@@ -2086,7 +2145,7 @@ void MainWebServer::init() {
         if (len == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/outputs/cmd", HTTP_POST, []() {
+    onApi("/api/ecm/outputs/cmd", HTTP_POST, []() {
         String key = server.arg("key"), op = server.arg("op");
         int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
         bool neutral = server.hasArg("neutral") && server.arg("neutral") == "1";
@@ -2096,17 +2155,17 @@ void MainWebServer::init() {
         snprintf(out, sizeof(out), "{\"ok\":%s,\"msg\":\"%s\"}", succeeded ? "true" : "false", statusMessage);
         server.send(200, "application/json", out);
     });
-    server.on("/api/ecm/outputs/status", HTTP_GET, []() {
+    onApi("/api/ecm/outputs/status", HTTP_GET, []() {
         char *responseBuffer = g_apiBufSmall;
         if (EcmOutputs::statusJson(responseBuffer, sizeof(g_apiBufSmall)) == 0) { server.send(500, "application/json", "{\"ok\":false}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/outputs/exit", HTTP_POST, []() {
+    onApi("/api/ecm/outputs/exit", HTTP_POST, []() {
         if (server.hasArg("keep")) EcmOutputs::returnAll("manual return");
         else EcmOutputs::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
-    server.on("/api/ecm/outputs/profile", HTTP_POST, []() {
+    onApi("/api/ecm/outputs/profile", HTTP_POST, []() {
         String set = server.arg("set");
         bool succeeded = (set == "auto") ? EcmOutputs::setProfile(-1) : EcmOutputs::setProfile(set.toInt());
         char *responseBuffer = g_apiBufMed;
@@ -2121,7 +2180,7 @@ void MainWebServer::init() {
     //     POST /api/bcm/outputs/exit     -> return control of everything + default session (keep=1: stay on the page)
     //     POST /api/bcm/outputs/profile  -> set=<n> (manual) or set=auto
     // ------------------------------------------------------------------------
-    server.on("/api/bcm/outputs", HTTP_GET, []() {
+    onApi("/api/bcm/outputs", HTTP_GET, []() {
         char *responseBuffer = g_apiBufMed;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[96];
@@ -2129,7 +2188,7 @@ void MainWebServer::init() {
         if (BcmOutputs::catalogJson(responseBuffer, sizeof(g_apiBufMed)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/outputs/cmd", HTTP_POST, []() {
+    onApi("/api/bcm/outputs/cmd", HTTP_POST, []() {
         String key = server.arg("key"), op = server.arg("op");
         char statusMessage[128];
         bool succeeded = BcmOutputs::command(key.c_str(), op.c_str(), statusMessage, sizeof(statusMessage));
@@ -2137,17 +2196,17 @@ void MainWebServer::init() {
         snprintf(out, sizeof(out), "{\"ok\":%s,\"msg\":\"%s\"}", succeeded ? "true" : "false", statusMessage);
         server.send(200, "application/json", out);
     });
-    server.on("/api/bcm/outputs/status", HTTP_GET, []() {
+    onApi("/api/bcm/outputs/status", HTTP_GET, []() {
         char *responseBuffer = g_apiBufSmall;
         if (BcmOutputs::statusJson(responseBuffer, sizeof(g_apiBufSmall)) == 0) { server.send(500, "application/json", "{\"ok\":false}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/outputs/exit", HTTP_POST, []() {
+    onApi("/api/bcm/outputs/exit", HTTP_POST, []() {
         if (server.hasArg("keep")) BcmOutputs::returnAll("manual return");
         else BcmOutputs::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
-    server.on("/api/bcm/outputs/profile", HTTP_POST, []() {
+    onApi("/api/bcm/outputs/profile", HTTP_POST, []() {
         String set = server.arg("set");
         bool succeeded = (set == "auto") ? BcmOutputs::setProfile(-1) : BcmOutputs::setProfile(set.toInt());
         char *responseBuffer = g_apiBufMed;
@@ -2162,7 +2221,7 @@ void MainWebServer::init() {
     //     POST /api/abs/outputs/exit     -> return control of everything + default session (keep=1: stay on the page)
     //     POST /api/abs/outputs/profile  -> set=<n> (manual) or set=auto
     // ------------------------------------------------------------------------
-    server.on("/api/abs/outputs", HTTP_GET, []() {
+    onApi("/api/abs/outputs", HTTP_GET, []() {
         char *responseBuffer = g_apiBufMed;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[96];
@@ -2170,25 +2229,28 @@ void MainWebServer::init() {
         if (AbsOutputs::catalogJson(responseBuffer, sizeof(g_apiBufMed)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/abs/outputs/cmd", HTTP_POST, []() {
+    onApi("/api/abs/outputs/cmd", HTTP_POST, []() {
         String key = server.arg("key"), op = server.arg("op");
         char statusMessage[128];
-        bool succeeded = AbsOutputs::command(key.c_str(), op.c_str(), statusMessage, sizeof(statusMessage));
-        char out[220];
-        snprintf(out, sizeof(out), "{\"ok\":%s,\"msg\":\"%s\"}", succeeded ? "true" : "false", statusMessage);
+        const bool confirmSpeed = server.hasArg("confirm_speed") && server.arg("confirm_speed") == "1";
+        bool speedUnknown = false;
+        bool succeeded = AbsOutputs::command(key.c_str(), op.c_str(), statusMessage, sizeof(statusMessage), confirmSpeed, &speedUnknown);
+        char out[240];
+        snprintf(out, sizeof(out), "{\"ok\":%s,\"speed_unknown\":%s,\"msg\":\"%s\"}", succeeded ? "true" : "false",
+                 speedUnknown ? "true" : "false", statusMessage);
         server.send(200, "application/json", out);
     });
-    server.on("/api/abs/outputs/status", HTTP_GET, []() {
+    onApi("/api/abs/outputs/status", HTTP_GET, []() {
         char *responseBuffer = g_apiBufSmall;
         if (AbsOutputs::statusJson(responseBuffer, sizeof(g_apiBufSmall)) == 0) { server.send(500, "application/json", "{\"ok\":false}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/abs/outputs/exit", HTTP_POST, []() {
+    onApi("/api/abs/outputs/exit", HTTP_POST, []() {
         if (server.hasArg("keep")) AbsOutputs::returnAll("manual return");
         else AbsOutputs::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
-    server.on("/api/abs/outputs/profile", HTTP_POST, []() {
+    onApi("/api/abs/outputs/profile", HTTP_POST, []() {
         String set = server.arg("set");
         bool succeeded = (set == "auto") ? AbsOutputs::setProfile(-1) : AbsOutputs::setProfile(set.toInt());
         char *responseBuffer = g_apiBufMed;
@@ -2203,7 +2265,7 @@ void MainWebServer::init() {
     //     POST /api/spdo/outputs/exit     -> return control of everything + default session (keep=1: stay on the page)
     //     POST /api/spdo/outputs/profile  -> set=<n> (manual) or set=auto
     // ------------------------------------------------------------------------
-    server.on("/api/spdo/outputs", HTTP_GET, []() {
+    onApi("/api/spdo/outputs", HTTP_GET, []() {
         char *responseBuffer = g_apiBufMed;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[96];
@@ -2211,7 +2273,7 @@ void MainWebServer::init() {
         if (SpdoOutputs::catalogJson(responseBuffer, sizeof(g_apiBufMed)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/outputs/cmd", HTTP_POST, []() {
+    onApi("/api/spdo/outputs/cmd", HTTP_POST, []() {
         String key = server.arg("key"), op = server.arg("op");
         int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
         char statusMessage[128];
@@ -2220,17 +2282,17 @@ void MainWebServer::init() {
         snprintf(out, sizeof(out), "{\"ok\":%s,\"msg\":\"%s\"}", succeeded ? "true" : "false", statusMessage);
         server.send(200, "application/json", out);
     });
-    server.on("/api/spdo/outputs/status", HTTP_GET, []() {
+    onApi("/api/spdo/outputs/status", HTTP_GET, []() {
         char *responseBuffer = g_apiBufSmall;
         if (SpdoOutputs::statusJson(responseBuffer, sizeof(g_apiBufSmall)) == 0) { server.send(500, "application/json", "{\"ok\":false}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/outputs/exit", HTTP_POST, []() {
+    onApi("/api/spdo/outputs/exit", HTTP_POST, []() {
         if (server.hasArg("keep")) SpdoOutputs::returnAll("manual return");
         else SpdoOutputs::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
-    server.on("/api/spdo/outputs/profile", HTTP_POST, []() {
+    onApi("/api/spdo/outputs/profile", HTTP_POST, []() {
         String set = server.arg("set");
         bool succeeded = (set == "auto") ? SpdoOutputs::setProfile(-1) : SpdoOutputs::setProfile(set.toInt());
         char *responseBuffer = g_apiBufMed;
@@ -2248,7 +2310,7 @@ void MainWebServer::init() {
     //     POST /api/ecm/special/exit          -> default session
     //     POST /api/ecm/special/profile       -> set=<n> | auto
     // ------------------------------------------------------------------------
-    server.on("/api/ecm/special", HTTP_GET, []() {
+    onApi("/api/ecm/special", HTTP_GET, []() {
         char *responseBuffer = g_apiBufBig;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[96];
@@ -2256,33 +2318,33 @@ void MainWebServer::init() {
         if (EcmSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/special/read", HTTP_POST, []() {
+    onApi("/api/ecm/special/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         EcmSpecial::read(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/special/run", HTTP_POST, []() {
+    onApi("/api/ecm/special/run", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
         if (server.hasArg("confirm") && server.arg("confirm") == "1" && !server.hasArg("value")) value = 1;
         EcmSpecial::run(server.arg("key").c_str(), value, responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/special/restore", HTTP_POST, []() {
+    onApi("/api/ecm/special/restore", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         EcmSpecial::restore(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/special/status", HTTP_GET, []() {
+    onApi("/api/ecm/special/status", HTTP_GET, []() {
         char *responseBuffer = g_apiBufSmall;
         if (EcmSpecial::statusJson(responseBuffer, sizeof(g_apiBufSmall)) == 0) { server.send(500, "application/json", "{\"ok\":false}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/special/exit", HTTP_POST, []() {
+    onApi("/api/ecm/special/exit", HTTP_POST, []() {
         EcmSpecial::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
-    server.on("/api/ecm/special/profile", HTTP_POST, []() {
+    onApi("/api/ecm/special/profile", HTTP_POST, []() {
         String set = server.arg("set");
         bool succeeded = (set == "auto") ? EcmSpecial::setProfile(-1) : EcmSpecial::setProfile(set.toInt());
         char *responseBuffer = g_apiBufBig;
@@ -2291,22 +2353,22 @@ void MainWebServer::init() {
     });
     // Standalone actions (always offered, not calibration-scoped) - the former ecm_tps_reset / ecm_relearn /
     // vin_write_ecm guided procedures, now plain one-shot actions like every other ECM special function.
-    server.on("/api/ecm/special/tps_reset", HTTP_POST, []() {
+    onApi("/api/ecm/special/tps_reset", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         EcmSpecial::runTpsReset(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/special/relearn", HTTP_POST, []() {
+    onApi("/api/ecm/special/relearn", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         EcmSpecial::runClearAdaptations(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/special/vin/read", HTTP_POST, []() {
+    onApi("/api/ecm/special/vin/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         EcmSpecial::readVin(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/ecm/special/vin/write", HTTP_POST, []() {
+    onApi("/api/ecm/special/vin/write", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         EcmSpecial::writeVin(server.arg("vin").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
@@ -2320,7 +2382,7 @@ void MainWebServer::init() {
     //     POST /api/bcm/special/restore  -> key=<id>
     //     POST /api/bcm/special/exit     -> default session
     // ------------------------------------------------------------------------
-    server.on("/api/bcm/special", HTTP_GET, []() {
+    onApi("/api/bcm/special", HTTP_GET, []() {
         char *responseBuffer = g_apiBufBig;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[96];
@@ -2328,48 +2390,48 @@ void MainWebServer::init() {
         if (BcmSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/read", HTTP_POST, []() {
+    onApi("/api/bcm/special/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         BcmSpecial::read(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/run", HTTP_POST, []() {
+    onApi("/api/bcm/special/run", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
         BcmSpecial::run(server.arg("key").c_str(), value, server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/restore", HTTP_POST, []() {
+    onApi("/api/bcm/special/restore", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         BcmSpecial::restore(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/boost", HTTP_POST, []() {
+    onApi("/api/bcm/special/boost", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         BcmSpecial::readBoost(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/boost/apply", HTTP_POST, []() {
+    onApi("/api/bcm/special/boost/apply", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         BcmSpecial::writeBoost(server.arg("value").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/boost/restore", HTTP_POST, []() {
+    onApi("/api/bcm/special/boost/restore", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         BcmSpecial::restoreBoost(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/tpms11", HTTP_POST, []() {
+    onApi("/api/bcm/special/tpms11", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         BcmSpecial::tpmsConfigRead(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/tpms12/read", HTTP_POST, []() {
+    onApi("/api/bcm/special/tpms12/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         BcmSpecial::tpmsSensorRead(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/bcm/special/tpms12/write", HTTP_POST, []() {
+    onApi("/api/bcm/special/tpms12/write", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         BcmSpecial::tpmsSensorWrite(server.arg("front").c_str(), server.arg("rear").c_str(), server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
@@ -2377,7 +2439,7 @@ void MainWebServer::init() {
 
     // No /api/bcm/special/vin/{read,write} - the BCM has no VIN DID (removed 2026-10-31, see bcm_special.cpp).
 
-    server.on("/api/bcm/special/exit", HTTP_POST, []() {
+    onApi("/api/bcm/special/exit", HTTP_POST, []() {
         BcmSpecial::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
@@ -2389,7 +2451,7 @@ void MainWebServer::init() {
     //     GET  /api/abs/special          -> open the page + function list (FRONT bleed, REAR bleed)
     //     POST /api/abs/special/exit     -> default session
     // ------------------------------------------------------------------------
-    server.on("/api/abs/special", HTTP_GET, []() {
+    onApi("/api/abs/special", HTTP_GET, []() {
         char *responseBuffer = g_apiBufMed;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[160];
@@ -2397,22 +2459,22 @@ void MainWebServer::init() {
         if (AbsSpecial::catalogJson(responseBuffer, sizeof(g_apiBufMed)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/abs/special/run", HTTP_POST, []() {
+    onApi("/api/abs/special/run", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
         AbsSpecial::run(server.arg("key").c_str(), value, server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/abs/special/exit", HTTP_POST, []() {
+    onApi("/api/abs/special/exit", HTTP_POST, []() {
         AbsSpecial::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
-    server.on("/api/abs/special/vin/read", HTTP_POST, []() {
+    onApi("/api/abs/special/vin/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         AbsSpecial::readVin(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/abs/special/vin/write", HTTP_POST, []() {
+    onApi("/api/abs/special/vin/write", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         AbsSpecial::writeVin(server.arg("vin").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
@@ -2422,30 +2484,30 @@ void MainWebServer::init() {
     // ECM/ABS/BCM/SPDO/RAD). The only function here is the Cruise / Push-to-Talk grip side - exposed as a
     // single config option with two values (read / apply / restore), writing DID F1E8 on
     // BOTH hand controls (LHC 0x7E3 + RHC 0x7E5). option 0 = cruise LEFT/PTT RIGHT, option 1 = cruise RIGHT.
-    server.on("/api/lhc/special", HTTP_GET, []() {
+    onApi("/api/lhc/special", HTTP_GET, []() {
         MainWebServer::setLiveStream0200(false);
         char *responseBuffer = g_apiBufBig;
         LhcSpecial::enter(nullptr, 0);
         if (LhcSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/lhc/special/read", HTTP_POST, []() {
+    onApi("/api/lhc/special/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         LhcSpecial::read(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/lhc/special/run", HTTP_POST, []() {
+    onApi("/api/lhc/special/run", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
         LhcSpecial::run(server.arg("key").c_str(), value, server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/lhc/special/restore", HTTP_POST, []() {
+    onApi("/api/lhc/special/restore", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         LhcSpecial::restore(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/lhc/special/exit", HTTP_POST, []() {
+    onApi("/api/lhc/special/exit", HTTP_POST, []() {
         LhcSpecial::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
@@ -2459,7 +2521,7 @@ void MainWebServer::init() {
     //     POST /api/spdo/special/exit     -> default session
     //     POST /api/spdo/special/profile  -> set=<n> (manual) or set=auto
     // ------------------------------------------------------------------------
-    server.on("/api/spdo/special", HTTP_GET, []() {
+    onApi("/api/spdo/special", HTTP_GET, []() {
         char *responseBuffer = g_apiBufBig;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[96];
@@ -2467,49 +2529,49 @@ void MainWebServer::init() {
         if (SpdoSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/special/read", HTTP_POST, []() {
+    onApi("/api/spdo/special/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         SpdoSpecial::read(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/special/run", HTTP_POST, []() {
+    onApi("/api/spdo/special/run", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
         SpdoSpecial::run(server.arg("key").c_str(), value, server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/special/restore", HTTP_POST, []() {
+    onApi("/api/spdo/special/restore", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         SpdoSpecial::restore(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/special/exit", HTTP_POST, []() {
+    onApi("/api/spdo/special/exit", HTTP_POST, []() {
         SpdoSpecial::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
-    server.on("/api/spdo/special/profile", HTTP_POST, []() {
+    onApi("/api/spdo/special/profile", HTTP_POST, []() {
         String set = server.arg("set");
         bool succeeded = (set == "auto") ? SpdoSpecial::setProfile(-1) : SpdoSpecial::setProfile(set.toInt());
         char *responseBuffer = g_apiBufBig;
         if (!succeeded || SpdoSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(400, "application/json", "{\"ok\":false}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/special/vin/read", HTTP_POST, []() {
+    onApi("/api/spdo/special/vin/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         SpdoSpecial::readVin(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/special/vin/write", HTTP_POST, []() {
+    onApi("/api/spdo/special/vin/write", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         SpdoSpecial::writeVin(server.arg("vin").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/special/idblocks", HTTP_POST, []() {
+    onApi("/api/spdo/special/idblocks", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         SpdoSpecial::readIdBlocks(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/spdo/special/idblocks/write", HTTP_POST, []() {
+    onApi("/api/spdo/special/idblocks/write", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         SpdoSpecial::writeIdBlocks(server.arg("blk157").c_str(), server.arg("blk158").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
@@ -2524,7 +2586,7 @@ void MainWebServer::init() {
     //     POST /api/rad/special/exit     -> default session
     //     POST /api/rad/special/profile  -> set=<n> (manual) or set=auto
     // ------------------------------------------------------------------------
-    server.on("/api/rad/special", HTTP_GET, []() {
+    onApi("/api/rad/special", HTTP_GET, []() {
         char *responseBuffer = g_apiBufBig;
         MainWebServer::setLiveStream0200(false);
         char statusMessage[96];
@@ -2532,39 +2594,39 @@ void MainWebServer::init() {
         if (RadSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/rad/special/read", HTTP_POST, []() {
+    onApi("/api/rad/special/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         RadSpecial::read(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/rad/special/run", HTTP_POST, []() {
+    onApi("/api/rad/special/run", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
         RadSpecial::run(server.arg("key").c_str(), value, server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/rad/special/restore", HTTP_POST, []() {
+    onApi("/api/rad/special/restore", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         RadSpecial::restore(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/rad/special/exit", HTTP_POST, []() {
+    onApi("/api/rad/special/exit", HTTP_POST, []() {
         RadSpecial::exitPage("page closed");
         server.send(200, "application/json", "{\"ok\":true}");
     });
-    server.on("/api/rad/special/profile", HTTP_POST, []() {
+    onApi("/api/rad/special/profile", HTTP_POST, []() {
         String set = server.arg("set");
         bool succeeded = (set == "auto") ? RadSpecial::setProfile(-1) : RadSpecial::setProfile(set.toInt());
         char *responseBuffer = g_apiBufBig;
         if (!succeeded || RadSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(400, "application/json", "{\"ok\":false}"); return; }
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/rad/special/vin/read", HTTP_POST, []() {
+    onApi("/api/rad/special/vin/read", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         RadSpecial::readVin(responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
     });
-    server.on("/api/rad/special/vin/write", HTTP_POST, []() {
+    onApi("/api/rad/special/vin/write", HTTP_POST, []() {
         char *responseBuffer = g_apiBufSmall;
         RadSpecial::writeVin(server.arg("vin").c_str(), responseBuffer, sizeof(g_apiBufSmall));
         server.send(200, "application/json", responseBuffer);
@@ -2574,14 +2636,14 @@ void MainWebServer::init() {
     // UI flags.
     //     GET  /api/flags                        -> { canlog_enabled, devtest_enabled }
     // ------------------------------------------------------------------------
-    server.on("/api/flags", HTTP_GET, []() {
+    onApi("/api/flags", HTTP_GET, []() {
         char buf[128];
         snprintf(buf, sizeof(buf), "{\"canlog_enabled\":%s,\"devtest_enabled\":%s}",
                  settings.canlog_enabled ? "true" : "false", settings.devtest_enabled ? "true" : "false");
         server.send(200, "application/json", buf);
     });
     // DTC reference lookup: GET /api/dtc/lookup?code=P0107 -> { code, desc } from the 1,685-code DTC database.
-    server.on("/api/dtc/lookup", HTTP_GET, []() {
+    onApi("/api/dtc/lookup", HTTP_GET, []() {
         String code = server.arg("code");
         code.trim(); code.toUpperCase();
         const char *desc = lookupHDDtcDescription(code.c_str());
@@ -2594,7 +2656,7 @@ void MainWebServer::init() {
     });
     // Vehicle info (read-only): odometer in km + miles (from the SPDO 0x0200 live block) and VIN (from the ECM).
     // GET /api/vehicle/info -> { ok, km, mi, vin }. No writes - odometer adjustment is intentionally not offered.
-    server.on("/api/vehicle/info", HTTP_GET, []() {
+    onApi("/api/vehicle/info", HTTP_GET, []() {
         float km = -1.0f;
         GenInputs0200 gi;
         if (UdsHandler::readGenInputs0200Synchronous(HD_ECU_SPEEDO, gi, 700) && gi.valid)
@@ -2615,7 +2677,7 @@ void MainWebServer::init() {
     // serial for each slot (2E 0178 <slot> selects the slot, 22 0170 reads its 12-byte "Serial Number Block
     // 1-6"). No Security Access and no programming - the slot-select is an unsecured write done before
     // unlocking. GET /api/bcm/fob_status -> { ok, status, fob1, fob2 } (hex).
-    server.on("/api/bcm/fob_status", HTTP_GET, []() {
+    onApi("/api/bcm/fob_status", HTTP_GET, []() {
         UdsRawResult r;
         char status[48] = "", s0[40] = "", s1[40] = "";
         bool unlocked = false, conf0 = false, conf1 = false;
@@ -2652,7 +2714,7 @@ void MainWebServer::init() {
     //   2F 31 01 08 (FOB1) / 10 (FOB2)    ACTIVATE this FOB slot (the activation bits are cumulative)
     //   22 0203                           status
     //   2E 0178 00  -> 22 0178           finalize (clear the flag again)
-    server.on("/api/bcm/fob_write", HTTP_POST, []() {
+    onApi("/api/bcm/fob_write", HTTP_POST, []() {
         String a1 = server.arg("s1"), a2 = server.arg("s2");
         uint8_t b1[12], b2[12];
         uint8_t n1 = a1.length() ? bcmHexToBytes(a1.c_str(), b1, sizeof(b1)) : 0;
@@ -2747,7 +2809,7 @@ void MainWebServer::init() {
     });
     // Read the current 5-digit anti-theft PIN from the BCM (0x7E2, DID 0141). Unlocks only if the module
     // asks for it (a 0x0000 seed means no unlock - the key is NOT sent). GET /api/bcm/pin_read -> { ok, pin }.
-    server.on("/api/bcm/pin_read", HTTP_GET, []() {
+    onApi("/api/bcm/pin_read", HTTP_GET, []() {
         UdsRawResult r; char pin[16] = ""; bool unlocked = false, conf = false;
         uint8_t ses[2] = {0x10, 0x03}; UdsHandler::rawTransaction(HD_ECU_BCM, ses, 2, r, 400);
         uint8_t idq[3] = {0x22, 0xF1, 0xEA}; UdsHandler::rawTransaction(HD_ECU_BCM, idq, 3, r, 400);
@@ -2774,31 +2836,31 @@ void MainWebServer::init() {
     //   POST /api/proc/start?id=<procId>                 -> open + advance to the first prompt
     //   POST /api/proc/step?answer=<0|1>&input=<hex/str> -> advance one operator step
     //   POST /api/proc/abort                             -> stop + return the module to default session
-    server.on("/api/proc/start", HTTP_POST, []() {
+    onApi("/api/proc/start", HTTP_POST, []() {
         char *buf = g_apiBufSmall;
         MainWebServer::setLiveStream0200(false);
         ProcRunner::start(ProcRunner::find(server.arg("id").c_str()), buf, sizeof(g_apiBufSmall));
         server.send(200, "application/json", buf);
     });
-    server.on("/api/proc/step", HTTP_POST, []() {
+    onApi("/api/proc/step", HTTP_POST, []() {
         char *buf = g_apiBufSmall;
         int answer = server.hasArg("answer") ? server.arg("answer").toInt() : 1;
         String input = server.arg("input");
         ProcRunner::step(answer, input.length() ? input.c_str() : nullptr, buf, sizeof(g_apiBufSmall));
         server.send(200, "application/json", buf);
     });
-    server.on("/api/proc/abort", HTTP_POST, []() {
+    onApi("/api/proc/abort", HTTP_POST, []() {
         char *buf = g_apiBufSmall;
         ProcRunner::abort("operator stop", buf, sizeof(g_apiBufSmall));
         server.send(200, "application/json", buf);
     });
     // Live master-cylinder pressure for the pressure gate / on-screen readout (polled while a popup waits).
-    server.on("/api/proc/live", HTTP_GET, []() {
+    onApi("/api/proc/live", HTTP_GET, []() {
         char *buf = g_apiBufSmall;
         ProcRunner::liveJson(buf, sizeof(g_apiBufSmall));
         server.send(200, "application/json", buf);
     });
-    server.on("/api/settings/canlog", HTTP_POST, []() {
+    onApi("/api/settings/canlog", HTTP_POST, []() {
         bool en = (server.arg("enabled") == "1" || server.arg("enabled") == "true");
         settings.canlog_enabled = en;
         Preferences prefs;
@@ -2812,7 +2874,7 @@ void MainWebServer::init() {
     // Developer test mode: shows "Continue (debug)" on guided-procedure brake-pressure gates (ABS bleed
     // press/release/pumpwait) so the operator can skip the live pressure check. Off by default, persisted to
     // NVS like every other UI flag here, so a factory NVS reset also clears it back to off.
-    server.on("/api/settings/devtest", HTTP_POST, []() {
+    onApi("/api/settings/devtest", HTTP_POST, []() {
         bool en = (server.arg("enabled") == "1" || server.arg("enabled") == "true");
         settings.devtest_enabled = en;
         Preferences prefs;
@@ -2823,7 +2885,7 @@ void MainWebServer::init() {
         snprintf(buf, sizeof(buf), "{\"ok\":true,\"devtest_enabled\":%s}", en ? "true" : "false");
         server.send(200, "application/json", buf);
     });
-    server.on("/api/uds/special", HTTP_POST, []() {
+    onApi("/api/uds/special", HTTP_POST, []() {
         uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : 0x7E0;
         char json[380];
         snprintf(
@@ -2840,7 +2902,7 @@ void MainWebServer::init() {
     // ------------------------------------------------------------------------
     // 9. Standard Custom UDS Execution & Direct Query
     // ------------------------------------------------------------------------
-    server.on("/api/uds", HTTP_POST, []() {
+    onApi("/api/uds", HTTP_POST, []() {
         // Numbers accept decimal or 0x-prefixed hex (strtoul base 0); all fields are range-checked.
         auto argU = [](const char *name, unsigned long def) -> unsigned long {
             if (!server.hasArg(name)) return def;
@@ -2871,7 +2933,7 @@ void MainWebServer::init() {
         server.send(200, "application/json", tx_ok ? "{\"tx_ok\":true}" : "{\"tx_ok\":false}");
     });
 
-    server.on("/api/uds/result", HTTP_GET, []() {
+    onApi("/api/uds/result", HTTP_GET, []() {
         static char s_asciiEsc[400];
         static char s_decodedEsc[400];
         static char s_resultJson[1100];
@@ -2904,7 +2966,7 @@ void MainWebServer::init() {
     // ------------------------------------------------------------------------
     // 10. Device Configuration, SafeBoot, Reboot & OTA
     // ------------------------------------------------------------------------
-    server.on("/api/config", HTTP_GET, []() {
+    onApi("/api/config", HTTP_GET, []() {
         // Passwords are never sent back to the browser (write-only fields).
         char nn[80], ws[80], as[80];
         jsonEscapeInto(nn, sizeof(nn), settings.node_name);
@@ -2939,18 +3001,24 @@ void MainWebServer::init() {
         server.send(200, "application/json", json);
     });
 
-    server.on("/api/config", HTTP_POST, []() {
+    onApi("/api/config", HTTP_POST, []() {
         Serial.println("[WEB] POST /api/config -> Validating and updating NVS configuration...");
         // ---- validate first, write only if everything is acceptable ----
-        if (server.hasArg("node_name") && (server.arg("node_name").length() < 1 || server.arg("node_name").length() > 31)) {
-            server.send(400, "application/json", "{\"ok\":false,\"error\":\"node_name length 1..31\"}"); return;
+        if (server.hasArg("node_name") && (server.arg("node_name").length() < 1 || server.arg("node_name").length() > 47)) {   // settings.node_name holds 47 + NUL
+            server.send(400, "application/json", "{\"ok\":false,\"error\":\"node_name length 1..47\"}"); return;
         }
         if (server.hasArg("ap_ssid") && (server.arg("ap_ssid").length() < 1 || server.arg("ap_ssid").length() > 32)) {
             server.send(400, "application/json", "{\"ok\":false,\"error\":\"ap_ssid length 1..32\"}"); return;
         }
         if (server.hasArg("ap_pass") && server.arg("ap_pass").length() != 0 &&
             (server.arg("ap_pass").length() < 8 || server.arg("ap_pass").length() > 63)) {
-            server.send(400, "application/json", "{\"ok\":false,\"error\":\"ap_pass length 8..63 (or empty for open AP)\"}"); return;
+            server.send(400, "application/json", "{\"ok\":false,\"error\":\"ap_pass length 8..63 (or empty to use the device password)\"}"); return;
+        }
+        // Web UI admin password: optional, write-only. Empty/absent = leave unchanged.
+        const bool adminPassSubmitted = server.hasArg("admin_pass") && server.arg("admin_pass").length() != 0;
+        if (adminPassSubmitted &&
+            (server.arg("admin_pass").length() < DeviceSecrets::MIN_PASS_LEN || server.arg("admin_pass").length() > DeviceSecrets::MAX_PASS_LEN)) {
+            server.send(400, "application/json", "{\"ok\":false,\"error\":\"admin_pass length 8..63\"}"); return;
         }
         if (server.hasArg("wifi_ssid") && server.arg("wifi_ssid").length() > 32) {
             server.send(400, "application/json", "{\"ok\":false,\"error\":\"wifi_ssid too long\"}"); return;
@@ -3037,6 +3105,10 @@ void MainWebServer::init() {
         if (pinSubmitted[3]) prefs.putUChar("tja_en_pin", effectivePins[3]);
         if (pinSubmitted[4]) prefs.putUChar("tja_err_pin", effectivePins[4]);
         prefs.end();
+        if (adminPassSubmitted) {
+            DeviceSecrets::setAdminPassword(server.arg("admin_pass"));
+            WebAuth::revokeAll();
+        }
         server.send(200, "application/json", "{\"ok\":true}");
         delay(300);
         ESP.restart();
@@ -3048,8 +3120,8 @@ void MainWebServer::init() {
         delay(250);
         ESP.restart();
     };
-    server.on("/api/reboot", HTTP_POST, handleSystemReboot);
-    server.on("/api/system/reboot", HTTP_POST, handleSystemReboot);
+    onApi("/api/reboot", HTTP_POST, handleSystemReboot);
+    onApi("/api/system/reboot", HTTP_POST, handleSystemReboot);
 
     auto handleSystemSafeBoot = []() {
         Serial.println("[WEB] Safe Boot Recovery Mode requested via Web UI.");
@@ -3057,36 +3129,23 @@ void MainWebServer::init() {
         delay(200);
         SafeBoot::enableAndReboot();
     };
-    server.on("/api/safeboot", HTTP_POST, handleSystemSafeBoot);
-    server.on("/api/system/safeboot", HTTP_POST, handleSystemSafeBoot);
+    onApi("/api/safeboot", HTTP_POST, handleSystemSafeBoot);
+    onApi("/api/system/safeboot", HTTP_POST, handleSystemSafeBoot);
 
     auto handleSystemFactoryReset = []() {
         Serial.println("[WEB] Factory Reset requested via Web UI. Erasing NVS flash...");
-        Preferences prefs;
-        prefs.begin("hd_cfg", false);
-        prefs.clear();
-        prefs.end();
-        nvs_flash_deinit();
-        nvs_flash_erase();
-        nvs_flash_init();
+        // Wipes all settings (and the admin password) but keeps the per-device password, so the
+        // board is still reachable afterwards with the password printed on the serial console.
+        DeviceSecrets::factoryResetNvsKeepDevicePassword();
         server.send(200, "application/json", "{\"ok\":true}");
         delay(300);
         ESP.restart();
     };
-    server.on("/api/factory_reset", HTTP_POST, handleSystemFactoryReset);
-    server.on("/api/system/factory_reset", HTTP_POST, handleSystemFactoryReset);
+    onApi("/api/factory_reset", HTTP_POST, handleSystemFactoryReset);
+    onApi("/api/system/factory_reset", HTTP_POST, handleSystemFactoryReset);
 
-    server.on(
-        "/api/ota/upload",
-        HTTP_POST,
-        []() {
-            if (OtaHelper::respond(server)) {
-                delay(500);
-                ESP.restart();
-            }
-        },
-        []() { OtaHelper::feed(server.upload(), "OTA"); }
-    );
+    // Firmware updates are written from the safe-boot (factory) firmware only - see safe_boot.cpp /update.
+    // The main app runs from ota_0 and cannot overwrite itself, so it has no upload endpoint.
 
     if (s_stream_mutex == nullptr) s_stream_mutex = xSemaphoreCreateMutex();
     if (s_poll_task_handle == nullptr) {

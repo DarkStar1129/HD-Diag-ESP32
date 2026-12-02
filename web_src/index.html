@@ -2,7 +2,7 @@
 <!--
   ============================================================================
   File     : web_src/index.html
-  Project  : ESP32 HD - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
+  Project  : HD Diag ESP32 - UDS Diagnostic Service Tester (ISO 14229 / ISO 15765-2)
   Copyright: (c) 2026 Henzulea Daniel email: <zulea1@gmail.com>
   License  : GNU General Public License v3.0 or later (GPL-3.0-or-later) - see LICENSE
   Version  : @@FW_VERSION@@ (Build #@@FW_BUILD@@) - injected from src/config.h by build_web_ui.py
@@ -12,7 +12,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <title id="page-title">ESP32 HD &middot; v@@FW_VERSION@@ #@@FW_BUILD@@</title>
+  <title id="page-title">HD Diag ESP32 &middot; v@@FW_VERSION@@ #@@FW_BUILD@@</title>
   <link rel="stylesheet" href="/style.css?v=0212">
 </head>
 <body>
@@ -355,7 +355,7 @@
                 <span>NETWORK &amp; SSID</span>
               </div>
               <div class="status-diag-val" id="st-ip">192.168.1.142</div>
-              <div class="status-diag-sub1">SSID: <strong id="st-ssid">ESP32-HD</strong></div>
+              <div class="status-diag-sub1">SSID: <strong id="st-ssid">HD-Diag-ESP32</strong></div>
               <div class="status-diag-sub2" id="st-wifi-mode">Station (STA) &middot; -48 dBm</div>
             </div>
 
@@ -397,10 +397,10 @@
                 <svg class="icon icon-sm text-orange" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
                 <span>Stored NVS Configuration &amp; Hardware Pinout Overview</span>
               </div>
-              <span class="status-pill-dark" id="st-node-badge">ESP32 HD</span>
+              <span class="status-pill-dark" id="st-node-badge">HD Diag ESP32</span>
             </div>
             <div class="status-pinout-grid">
-              <div class="status-pinout-item"><span class="lbl">Configured SSID:</span><span class="val" id="st-nvs-ssid">ESP32-HD</span></div>
+              <div class="status-pinout-item"><span class="lbl">Configured SSID:</span><span class="val" id="st-nvs-ssid">HD-Diag-ESP32</span></div>
               <div class="status-pinout-item"><span class="lbl">CAN Chip Interface:</span><span class="val" id="st-can-chip">TJA1043</span></div>
               <div class="status-pinout-item"><span class="lbl">CAN TX / RX:</span><span class="val" id="st-can-tx-rx">GPIO 22 / GPIO 21</span></div>
               <div class="status-pinout-item" id="st-tja-stb-en-row"><span class="lbl">TJA1043 STB / EN:</span><span class="val" id="st-tja-stb-en">GPIO 19 / GPIO 18</span></div>
@@ -427,25 +427,34 @@
           <form id="settings-form" onsubmit="return handleSaveSettings(event)">
             <div class="field-item">
               <label>Device Name</label>
-              <input type="text" id="cfg-device-name" class="input-dark" value="ESP32 HD">
+              <input type="text" id="cfg-device-name" class="input-dark" value="HD Diag ESP32">
             </div>
             <div class="field-item">
               <label>Default Wi-Fi Mode</label>
               <select id="cfg-wifi-mode" class="input-dark">
                 <option value="STA" selected>Station mode (default)</option>
-                <option value="AP">Access point (open fallback)</option>
+                <option value="AP">Access point (WPA2)</option>
               </select>
             </div>
             <div class="field-item">
               <label>Station (STA) SSID &amp; Password</label>
               <div class="input-duo">
-                <input type="text" id="cfg-sta-ssid" class="input-dark flex-1" value="ESP32-HD" placeholder="STA SSID">
-                <input type="text" id="cfg-sta-pass" class="input-dark flex-1" value="1122334455" autocomplete="off" placeholder="STA Password">
+                <input type="text" id="cfg-sta-ssid" class="input-dark flex-1" value="HD-Diag-ESP32" placeholder="STA SSID">
+                <input type="password" id="cfg-sta-pass" class="input-dark flex-1" value="" autocomplete="new-password" placeholder="STA password (blank = unchanged)">
               </div>
             </div>
             <div class="field-item">
               <label>Fallback Access Point (AP) Name</label>
-              <input type="text" id="cfg-ap-ssid" class="input-dark" value="ESP-32-HD" placeholder="Open AP Name">
+              <input type="text" id="cfg-ap-ssid" class="input-dark" value="HD-Diag-ESP32" placeholder="AP Name">
+            </div>
+            <div class="field-item">
+              <label>Fallback AP Password</label>
+              <input type="password" id="cfg-ap-pass" class="input-dark" value="" autocomplete="new-password" placeholder="blank = unchanged">
+              <label class="toggle-row"><input type="checkbox" id="cfg-ap-pass-default"> <span>Use the device password (printed on the serial console)</span></label>
+            </div>
+            <div class="field-item">
+              <label>Web UI Admin Password</label>
+              <input type="password" id="cfg-admin-pass" class="input-dark" value="" autocomplete="new-password" placeholder="blank = unchanged (min. 8 characters)">
             </div>
             <div class="field-item">
               <label>CAN Bitrate</label>

@@ -1,0 +1,56 @@
+name: Build & test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  firmware:
+    name: Build ${{ matrix.env }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [esp32_hd, safeboot_hd]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+      - name: Build
+        run: pio run -e ${{ matrix.env }}
+      - name: Check OTA image marker
+        # The safe-boot updater only accepts images containing this marker (see ota_helper.h / main.cpp).
+        # The main app must contain it; the safe-boot image must NOT (so it can never be flashed into ota_0).
+        run: |
+          count=$(grep -c -a '@ESP32HD-MAIN-APP-IMAGE-V1' .pio/build/${{ matrix.env }}/firmware.bin || true)
+          echo "marker occurrences: $count"
+          if [ "${{ matrix.env }}" = "esp32_hd" ]; then [ "$count" -ge 1 ]; else [ "$count" -eq 0 ]; fi
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.env }}
+          path: .pio/build/${{ matrix.env }}/firmware.bin
+          if-no-files-found: error
+
+  unit-tests:
+    name: Host unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+      - name: Run tests
+        run: pio test -e native

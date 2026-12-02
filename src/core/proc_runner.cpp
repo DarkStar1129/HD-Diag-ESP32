@@ -23,6 +23,8 @@ static char s_telem[220] = {0};
 static char s_note[200]  = {0};
 static char s_input[40]  = {0};   // last operator-entered value (hex digits for {V} substitution)
 static char s_pumpReply[48] = {0}; // reply to the ABS pump-run command, for the pump-wait test readout
+static bool s_speedUnknownPending   = false; // P_ACTUATE stopped: wheel speed unknown, waiting for the operator's Yes/No
+static bool s_speedUnknownConfirmed = false; // operator said Yes: allow actuation with unknown speed for this run
 
 // ---- helpers ---------------------------------------------------------------
 static const char *nrcText(uint8_t nrc) {
@@ -122,8 +124,13 @@ static void emit(char *out, size_t outLen) {
     const ProcStep *s = (s_def && s_pos >= 0 && s_pos < s_def->n) ? &s_def->steps[s_pos] : nullptr;
     bool input = (!s_done && !s_aborted && s && s->kind == P_INPUT);
     bool question = (!s_done && !s_aborted && s && s->kind == P_CONFIRM);
+    if (s_speedUnknownPending && !s_done && !s_aborted) { question = true; input = false; }
     const char *kind = s_aborted ? "abort" : (s_done ? "done" : (question ? "confirm" : (input ? "input" : "info")));
     const char *prompt = (s_done || s_aborted || !s) ? s_note : s->text;
+    if (s_speedUnknownPending && !s_done && !s_aborted) {
+        prompt = "WARNING: the wheel speed could not be read from the ABS. Only continue if the motorcycle is "
+                 "stationary on a stand with both wheels still. Continue with the actuation?";
+    }
     // Pressure gate for the current prompt: a P_INFO whose note is "press"/"release" asks the UI to confirm
     // the brake is applied (master-cylinder pressure high) or released (low) before enabling Continue.
     const char *gate = "";
@@ -263,7 +270,14 @@ static bool present() {
 
         case P_ACTUATE:
             if (s_def->flags & PF_WHEEL_INTERLOCK) {
-                snapshot(fs, rs);
+                const bool haveLive = snapshot(fs, rs);
+                // Speed unknown (no live data / no speed channel): do not actuate; ask the operator once.
+                if ((!haveLive || (fs < 0.0f && rs < 0.0f)) && !s_speedUnknownConfirmed) {
+                    Serial.printf("[PROC:%s] wheel speed unknown - waiting for operator confirmation before actuation.\n", id);
+                    s_speedUnknownPending = true;
+                    snprintf(s_note, sizeof(s_note), "wheel speed unknown");
+                    return true;   // wait for the operator (emit() shows the warning as a Yes/No question)
+                }
                 if ((fs > 0.5f) || (rs > 0.5f)) {
                     Serial.printf("[PROC:%s] ABORT: wheels moving (F%.0f/R%.0f) - no actuation.\n", id, (double)fs, (double)rs);
                     snprintf(s_note, sizeof(s_note), "SAFETY STOP: wheels turning (F%.0f/R%.0f km/h). Actuation blocked.", (double)fs, (double)rs);
@@ -390,6 +404,7 @@ const ProcDef *ProcRunner::find(const char *id) {
 bool ProcRunner::start(const ProcDef *def, char *out, size_t outLen) {
     if (!def) { snprintf(out, outLen, "{\"ok\":false,\"note\":\"unknown procedure\"}"); return false; }
     s_def = def; s_active = true; s_done = false; s_aborted = false; s_pos = 0;
+    s_speedUnknownPending = false; s_speedUnknownConfirmed = false;
     s_telem[0] = 0; s_note[0] = 0; s_input[0] = 0; s_pumpReply[0] = 0;
     Serial.printf("[PROC:%s] ============ START: %s ============\n", def->id, def->name);
     uint16_t m = def->liveModule ? def->liveModule : HD_ECU_ABS;
@@ -403,6 +418,15 @@ bool ProcRunner::start(const ProcDef *def, char *out, size_t outLen) {
 
 bool ProcRunner::step(int answer, const char *input, char *out, size_t outLen) {
     if (!s_def || !s_active || s_done || s_aborted) { emit(out, outLen); return false; }
+    if (s_speedUnknownPending) {
+        s_speedUnknownPending = false;
+        if (answer == 0) { abort("wheel speed unknown - operator declined", out, outLen); return false; }
+        s_speedUnknownConfirmed = true;   // for the rest of this procedure run
+        Serial.printf("[PROC:%s] operator confirmed actuation with wheel speed UNKNOWN.\n", s_def->id);
+        if (!present()) { emit(out, outLen); return false; }   // re-runs the same P_ACTUATE step
+        emit(out, outLen);
+        return true;
+    }
     const ProcStep &cur = s_def->steps[s_pos];
 
     if (cur.kind == P_INPUT) {

@@ -1,8 +1,10 @@
-# ESP32-HD
+# HD-Diag-ESP32
 
 **An open-source UDS/CAN diagnostic service tester for Harley-Davidson motorcycles — full dealer-tool-grade diagnostics, on a $10 microcontroller.**
 
-ESP32-HD talks native **UDS (ISO 14229)** over **CAN-TP (ISO 15765-2)**, directly on the bike's 500 kbps HS-CAN bus, to every module HD puts on it: ECM, ABS, BCM, SCM, SPDO, RAD, and the handlebar control modules. No laptop, no dongle, no subscription — just an ESP32, a CAN transceiver, and a browser.
+HD-Diag-ESP32 talks native **UDS (ISO 14229)** over **CAN-TP (ISO 15765-2)**, directly on the bike's 500 kbps HS-CAN bus, to every module HD puts on it: ECM, ABS, BCM, SCM, SPDO, RAD, and the handlebar control modules. No laptop, no dongle, no subscription — just an ESP32, a CAN transceiver, and a browser.
+
+> Formerly named **ESP32-HD**. Not affiliated with, endorsed by, or sponsored by Harley-Davidson; "Harley-Davidson" and "HD" are used only to describe which motorcycles this tool works with, and the trademarks belong to their owner.
 
 > ⚠️ **This talks to live vehicle control modules and can command real actuators (ABS pump/valves, relays, fuel pump).** Read the [Safety](#safety) section before connecting it to a running vehicle.
 
@@ -10,7 +12,7 @@ ESP32-HD talks native **UDS (ISO 14229)** over **CAN-TP (ISO 15765-2)**, directl
 
 ## Why
 
-Factory and aftermarket HD scan tools are expensive, licensed, and closed. ESP32-HD is the opposite on every axis: it's a few dollars of hardware, the full firmware and web UI source are published under the GPL, and it runs as a self-hosted Wi-Fi access point — connect any phone or laptop to it and open a browser, no app install required.
+Factory and aftermarket HD scan tools are expensive, licensed, and closed. HD-Diag-ESP32 is the opposite on every axis: it's a few dollars of hardware, the full firmware and web UI source are published under the GPL, and it runs as a self-hosted Wi-Fi access point — connect any phone or laptop to it and open a browser, no app install required.
 
 ## Features
 
@@ -25,6 +27,7 @@ Factory and aftermarket HD scan tools are expensive, licensed, and closed. ESP32
 | **BCM security** | Read/write the Anti-theft PIN and assign Key FOBs (1 or 2), with the real seed/key security-access handshake |
 | **Guided ABS bleed** | A real, step-by-step hydraulic brake-bleed procedure (front & rear circuits) — live pump/solenoid commands, live brake-pressure feedback, and automatic pump-cycle detection |
 | **OTA updates** | Flash new firmware from the browser after the first USB flash — no cables, no disassembly |
+| **Access control** | WPA2 Wi-Fi with a per-device password, login-protected web UI and recovery portal |
 
 ## Screenshots
 
@@ -58,6 +61,8 @@ Note: the STB/EN/ERR_N pins below are **optional** — only needed if you use th
 | System status LED | GPIO 15 |
 | Safe-boot / recovery button (pull LOW at power-up) | GPIO 4 |
 
+**Strapping pins:** GPIO 2 (CAN activity LED) and GPIO 15 (status LED) are ESP32 boot-strapping pins. The LEDs are fine on a standard dev board, but on a custom board keep GPIO 2 from being pulled HIGH at reset (it must be LOW/floating to enter the USB download mode) and remember GPIO 15 controls the boot-log output. Avoid GPIO 0, 2, 5, 12 and 15 for anything that drives them at power-up.
+
 All of the GPIO pins above can be reassigned from the web UI's Settings page and are stored in NVS — the table shows the **defaults** the firmware falls back to after a full NVM/settings reset, not fixed pins.
 
 Any ESP32 dev board + a regular CAN transceiver breakout (TJA1050, MCP2551, or similar) wired to TX/RX above will work. A TJA1043 (or similar) breakout is also supported as a 2nd PHY option, with its extra STB/EN/ERR_N pins (optional, not required by a plain transceiver) wired as shown for standby control and fault monitoring.
@@ -76,13 +81,15 @@ Built with [PlatformIO](https://platformio.org/).
 
 ```bash
 git clone <this-repo>
-cd esp32-hd
+cd HD-Diag-ESP32
 pio run -e esp32_hd -t upload      # build + flash the full diagnostic app over USB
 ```
 
 The web UI (`web_src/`) is packaged into the firmware image automatically by a PlatformIO pre-build hook (`build_web_ui.py`) — no separate web build step.
 
-A minimal safe-boot/recovery firmware (`env:safeboot_hd`) also ships in the factory partition, so a bad OTA update can never brick the device — see the comments in `platformio.ini` for how to flash it (one-time, over USB).
+A minimal safe-boot/recovery firmware (`env:safeboot_hd`) also ships in the factory partition, so a bad OTA update can never brick the device — see the comments in `platformio.ini` for how to flash it (one-time, over USB). If the main app crashes (panic or watchdog) three times in a row shortly after boot, it hands over to the safe-boot firmware automatically.
+
+The files in `src/web_ui/` are generated from `web_src/` at build time and are not committed.
 
 ### Flashing a totally new/blank chip
 
@@ -98,9 +105,30 @@ pio run -e flash_full -t fullflash --upload-port COM5           # Windows, if au
 
 ### Using it
 
-1. Power the board up — it starts a Wi-Fi access point (`ESP-32-HD` by default).
-2. Connect your phone/laptop to it and open `http://192.168.4.1` (or whatever address your client gets).
-3. Tap **Search** (or **Display All**) to find modules on the bus, pick one, and start diagnosing.
+1. Power the board up with the USB serial console open (`pio device monitor`, 921600 baud). On every boot it prints the **device password**:
+   ```
+   [SEC] Device password : xxxxxxxxxxxx
+   ```
+   This random password is generated on the very first boot and is unique to your board. Write it down.
+2. The board starts a WPA2 Wi-Fi access point (`HD-Diag-ESP32` by default) secured with that password. Connect your phone/laptop to it and open `http://192.168.4.1` (or whatever address your client gets).
+   Boards that were set up before the rename keep the Wi-Fi names saved in their settings (e.g. `ESP-32-HD`) until you change them in Settings or do a factory reset.
+3. Log in to the web UI with the same device password. You can set your own AP password and admin password under **Settings**.
+4. Tap **Search** (or **Display All**) to find modules on the bus, pick one, and start diagnosing.
+
+### Access control
+
+Every action in the web UI (and in the safe-boot recovery portal) requires a login, because this device can drive actuators, pair key FOBs and flash firmware.
+
+- **Device password**: generated once per board, stored in NVS, printed on the serial console at every boot. It is the default Wi-Fi AP password, the safe-boot rescue AP password and the default admin password. A settings **factory reset keeps it**; only a full chip erase (`pio run -e flash_full -t fullflash`) generates a new one.
+- **Admin password**: optional, set in Settings. A factory reset clears it (back to the device password).
+- Sessions are kept in RAM (a reboot logs you out); 5 wrong passwords lock the login for 30 seconds.
+- The safe-boot updater only accepts HD-Diag-ESP32 main-app images (it checks for a marker string in the `.bin`), so the safe-boot image or another project's firmware is rejected.
+
+## Development
+
+- `pio run -e esp32_hd` / `pio run -e safeboot_hd` build the two firmwares; `pio test -e native` runs the host-side unit tests in `test/` (no ESP32 needed).
+- GitHub Actions (`.github/workflows/build.yml`) builds both firmwares and runs the unit tests on every push and pull request, and keeps the `.bin` files as build artifacts.
+- `web_src/` is the source of the web UI. `build_web_ui.py` turns it into the gzip'd headers in `src/web_ui/` before each build.
 
 ## Project status
 

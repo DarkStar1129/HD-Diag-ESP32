@@ -23,7 +23,7 @@ static void loadSettingsForRecovery() {
     memset(&settings, 0, sizeof(settings));
     uint64_t efuseMac = ESP.getEfuseMac();
     snprintf(settings.node_name, sizeof(settings.node_name),
-             "ESP32 HD [%02X:%02X:%02X:%02X:%02X:%02X]",
+             "HD Diag ESP32 [%02X:%02X:%02X:%02X:%02X:%02X]",
              (uint8_t)(efuseMac), (uint8_t)(efuseMac >> 8), (uint8_t)(efuseMac >> 16),
              (uint8_t)(efuseMac >> 24), (uint8_t)(efuseMac >> 32), (uint8_t)(efuseMac >> 40));
     settings.can_bitrate = 500000;
