@@ -63,17 +63,17 @@
 // the README and each source file header.
 #define APP_COPYRIGHT_STR        "Free software, GPL-3.0-or-later, no warranty"
 #define FIRMWARE_VERSION_STR     "12"
-#define FIRMWARE_BUILD_NUM       12    // numeric build (kept for any ordering/compare); display label is FIRMWARE_BUILD_NUM_STR below
+#define FIRMWARE_BUILD_NUM       14    // numeric build (kept for any ordering/compare); display label is FIRMWARE_BUILD_NUM_STR below
 #define _CFG_STRINGIFY2(x)       #x
 #define _CFG_STRINGIFY(x)        _CFG_STRINGIFY2(x)
-#define FIRMWARE_BUILD_NUM_STR   "12"   // human-facing build label for this release (v12 build 12); build_web_ui.py reads this string for @@FW_BUILD@@
+#define FIRMWARE_BUILD_NUM_STR   "14"   // human-facing build label for this release (v12 build 14); build_web_ui.py reads this string for @@FW_BUILD@@
 #define OTA_PARTITION_SIZE_BYTES 2883584U // 0x2C0000 (2816 KB) - the single main-app slot (ota_0); factory/safe boot is separate
 
 // Safe Boot (factory partition) firmware carries its OWN version/build, independent of the main app above.
 // Increment SAFEBOOT_BUILD_NUM_STR ONLY when the safe-boot firmware itself changes (src/core/safe_boot.cpp,
 // src/safeboot_app/, web_src/safeboot.html) - NOT when the main app changes.
 #define SAFEBOOT_VERSION_STR     "10"
-#define SAFEBOOT_BUILD_NUM_STR   "01"
+#define SAFEBOOT_BUILD_NUM_STR   "02"
 
 // ============================================================================
 // 2. HARDWARE PINOUT DEFINITIONS (TJA1043 TRANSCEIVER & GPIO 4)
