@@ -59,7 +59,9 @@
 // 1. FIRMWARE VERSION, BUILD & AUTHOR IDENTIFIERS
 // ============================================================================
 #define APP_NAME_STR             "HD Diag ESP32"
-#define APP_COPYRIGHT_STR        "(c) 2026 Henzulea Daniel email: <zulea1@gmail.com>"
+// Shown in the serial startup banner and /api/status. The copyright notices themselves stay in LICENSE,
+// the README and each source file header.
+#define APP_COPYRIGHT_STR        "Free software, GPL-3.0-or-later, no warranty"
 #define FIRMWARE_VERSION_STR     "12"
 #define FIRMWARE_BUILD_NUM       12    // numeric build (kept for any ordering/compare); display label is FIRMWARE_BUILD_NUM_STR below
 #define _CFG_STRINGIFY2(x)       #x

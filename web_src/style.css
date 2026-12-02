@@ -156,8 +156,7 @@ body {
   flex-shrink: 0;
 }
 
-/* Three-line brand stack, centered between the buttons and the status readout: brand name on
-   top a little larger, attribution and contact quiet underneath. */
+/* Brand name, centered between the buttons and the status readout. */
 .header-left {
   display: flex;
   flex-direction: column;
@@ -171,29 +170,14 @@ body {
   overflow: hidden;
 }
 .header-brand-line {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 800;
   letter-spacing: 0.01em;
-  line-height: 14px;
+  line-height: 16px;
   white-space: nowrap;
 }
 .brand-esp { color: var(--text-primary); }
 .brand-hd { color: var(--hd-orange); }
-.bottom-copyright-text {
-  font-size: 8.5px;
-  font-weight: 700;
-  line-height: 9px;
-  opacity: 0.8;
-  white-space: nowrap;
-}
-.bottom-email-text {
-  font-size: 8.5px;
-  font-weight: 700;
-  line-height: 9px;
-  color: var(--text-muted);
-  opacity: 0.8;
-  white-space: nowrap;
-}
 
 /* Link status + firmware build: a quiet three-line readout right-aligned at the far edge,
    matching the buttons' 36px height - mode on top, signal strength, then version/build. */
@@ -579,7 +563,7 @@ input.input-dark:-webkit-autofill:active {
 .spc-step-btn { flex: 0 0 48px; min-width: 48px; min-height: 44px; font-size: 22px; line-height: 1; font-weight: 700; padding: 0; display: flex; align-items: center; justify-content: center; }
 
 /* ----------------------------------------------------------------------------
- * Header status info: AP/STA, (c) Henzulea Daniel & Version/Build
+ * Header status info: AP/STA, signal & Version/Build
  * (moved from the main screen's bottom bar into the top header - see index.html)
  * ---------------------------------------------------------------------------- */
 .status-dot {
