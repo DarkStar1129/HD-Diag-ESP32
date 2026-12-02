@@ -4,7 +4,7 @@
 
 HD-Diag-ESP32 talks native **UDS (ISO 14229)** over **CAN-TP (ISO 15765-2)**, directly on the bike's 500 kbps HS-CAN bus, to every module HD puts on it: ECM, ABS, BCM, SCM, SPDO, RAD, and the handlebar control modules. No laptop, no dongle, no subscription — just an ESP32, a CAN transceiver, and a browser.
 
-> Inspired heavily by: https://github.com/zulea1/ESP32-HD with additional updates, security safe guards, and select feature improvements.
+> Inspired heavily by: https://github.com/zulea1/ESP32-HD by Henzulea Daniel.  Changes include additional updates, security safe guards, and select feature improvements and a few customization for preferences.
 
 > Not affiliated with, endorsed by, or sponsored by Harley-Davidson; "Harley-Davidson" and "HD" are used only to describe which motorcycles this tool works with, and the trademarks belong to their owner.
 
@@ -39,10 +39,6 @@ Factory and aftermarket HD scan tools are expensive, licensed, and closed. HD-Di
 | ![Live inputs](docs/screenshots/03-live-inputs.png) Live module inputs (41 ECM parameters) | ![Output tests](docs/screenshots/04-output-tests.png) Actuator/output bench tests |
 | ![DTC read/clear](docs/screenshots/05-dtc-read-clear.png) Diagnostic trouble codes, read & clear | ![PIN & FOB](docs/screenshots/06-pin-and-fob.png) Anti-theft PIN write + Key FOB assignment |
 | ![ABS bleed](docs/screenshots/07-abs-bleed-procedure.png) Guided ABS bleed procedure with live pump-pulse tracking | |
-
-## Demo video
-
-https://github.com/user-attachments/assets/7099aa79-5f46-4a3b-8315-5d33cf9b22ee
 
 ## Hardware
 
@@ -144,4 +140,4 @@ This tool can energize ABS pump motors and solenoids, command relays and fuel pu
 
 ## License
 
-GPL-3.0-or-later — see [`LICENSE`](LICENSE). Copyright © 2026 Henzulea Daniel email: zulea1@gmail.com
+GPL-3.0-or-later — see [`LICENSE`](LICENSE). 
