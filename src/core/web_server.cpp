@@ -66,6 +66,7 @@
 #include <Preferences.h>
 #include <nvs_flash.h>
 #include "web_auth.h"
+#include "ws_frame.h"
 #include "device_secrets.h"
 
 static WebServer server(80);
@@ -674,26 +675,15 @@ static void pumpWsClient(size_t clientIndex) {
     }
 
     while (len >= 2) {
-        const bool    fin     = (buf[0] & 0x80) != 0;
-        const uint8_t opcode  = buf[0] & 0x0F;
-        const bool    masked  = (buf[1] & 0x80) != 0;
-        size_t        payloadLen = buf[1] & 0x7F;
-        size_t        headerLen  = 2;
-        if (payloadLen == 126) {
-            if (len < 4) return;                                   // extended length not here yet
-            payloadLen = ((size_t)buf[2] << 8) | buf[3];
-            headerLen  = 4;
-        } else if (payloadLen == 127) {
-            closeWsClient(clientIndex, "64-bit frame length not supported"); return;
-        }
-        if (!masked) { closeWsClient(clientIndex, "unmasked client frame"); return; }
-        headerLen += 4;                                            // masking key
-        if (headerLen + payloadLen > WS_RX_BUF_SIZE) { closeWsClient(clientIndex, "frame too large"); return; }
-        if (len < headerLen + payloadLen) return;                  // wait for the rest of the frame
-
-        const uint8_t *maskKey = buf + headerLen - 4;
-        uint8_t *payload = buf + headerLen;
-        for (size_t i = 0; i < payloadLen; i++) payload[i] ^= maskKey[i % 4];
+        WsFrame::Info frame;
+        const WsFrame::Result result = WsFrame::parse(buf, len, WS_RX_BUF_SIZE, frame);
+        if (result == WsFrame::Result::NeedMore) return;            // wait for the rest of the frame
+        if (result == WsFrame::Result::Error) { closeWsClient(clientIndex, frame.error); return; }
+        const bool    fin        = frame.fin;
+        const uint8_t opcode     = frame.opcode;
+        const size_t  headerLen  = frame.headerLen;
+        const size_t  payloadLen = frame.payloadLen;
+        uint8_t      *payload    = buf + headerLen;
 
         if (!fin || opcode == 0x00) {
             closeWsClient(clientIndex, "fragmented frames not supported"); return;

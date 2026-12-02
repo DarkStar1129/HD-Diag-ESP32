@@ -59,6 +59,8 @@ Note: the STB/EN/ERR_N pins below are **optional** — only needed if you use th
 | System status LED | GPIO 15 |
 | Safe-boot / recovery button (pull LOW at power-up) | GPIO 4 |
 
+**Strapping pins:** GPIO 2 (CAN activity LED) and GPIO 15 (status LED) are ESP32 boot-strapping pins. The LEDs are fine on a standard dev board, but on a custom board keep GPIO 2 from being pulled HIGH at reset (it must be LOW/floating to enter the USB download mode) and remember GPIO 15 controls the boot-log output. Avoid GPIO 0, 2, 5, 12 and 15 for anything that drives them at power-up.
+
 All of the GPIO pins above can be reassigned from the web UI's Settings page and are stored in NVS — the table shows the **defaults** the firmware falls back to after a full NVM/settings reset, not fixed pins.
 
 Any ESP32 dev board + a regular CAN transceiver breakout (TJA1050, MCP2551, or similar) wired to TX/RX above will work. A TJA1043 (or similar) breakout is also supported as a 2nd PHY option, with its extra STB/EN/ERR_N pins (optional, not required by a plain transceiver) wired as shown for standby control and fault monitoring.
@@ -83,7 +85,9 @@ pio run -e esp32_hd -t upload      # build + flash the full diagnostic app over 
 
 The web UI (`web_src/`) is packaged into the firmware image automatically by a PlatformIO pre-build hook (`build_web_ui.py`) — no separate web build step.
 
-A minimal safe-boot/recovery firmware (`env:safeboot_hd`) also ships in the factory partition, so a bad OTA update can never brick the device — see the comments in `platformio.ini` for how to flash it (one-time, over USB).
+A minimal safe-boot/recovery firmware (`env:safeboot_hd`) also ships in the factory partition, so a bad OTA update can never brick the device — see the comments in `platformio.ini` for how to flash it (one-time, over USB). If the main app crashes (panic or watchdog) three times in a row shortly after boot, it hands over to the safe-boot firmware automatically.
+
+The files in `src/web_ui/` are generated from `web_src/` at build time and are not committed.
 
 ### Flashing a totally new/blank chip
 
@@ -116,6 +120,12 @@ Every action in the web UI (and in the safe-boot recovery portal) requires a log
 - **Admin password**: optional, set in Settings. A factory reset clears it (back to the device password).
 - Sessions are kept in RAM (a reboot logs you out); 5 wrong passwords lock the login for 30 seconds.
 - The safe-boot updater only accepts ESP32-HD main-app images (it checks for a marker string in the `.bin`), so the safe-boot image or another project's firmware is rejected.
+
+## Development
+
+- `pio run -e esp32_hd` / `pio run -e safeboot_hd` build the two firmwares; `pio test -e native` runs the host-side unit tests in `test/` (no ESP32 needed).
+- GitHub Actions (`.github/workflows/build.yml`) builds both firmwares and runs the unit tests on every push and pull request, and keeps the `.bin` files as build artifacts.
+- `web_src/` is the source of the web UI. `build_web_ui.py` turns it into the gzip'd headers in `src/web_ui/` before each build.
 
 ## Project status
 
