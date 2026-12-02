@@ -28,6 +28,13 @@ jobs:
         run: pip install --upgrade platformio
       - name: Build
         run: pio run -e ${{ matrix.env }}
+      - name: Check OTA image marker
+        # The safe-boot updater only accepts images containing this marker (see ota_helper.h / main.cpp).
+        # The main app must contain it; the safe-boot image must NOT (so it can never be flashed into ota_0).
+        run: |
+          count=$(grep -c -a '@ESP32HD-MAIN-APP-IMAGE-V1' .pio/build/${{ matrix.env }}/firmware.bin || true)
+          echo "marker occurrences: $count"
+          if [ "${{ matrix.env }}" = "esp32_hd" ]; then [ "$count" -ge 1 ]; else [ "$count" -eq 0 ]; fi
       - name: Upload firmware
         uses: actions/upload-artifact@v4
         with:
