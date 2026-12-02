@@ -51,7 +51,6 @@
 #include "lhc_special.h"
 #include "ecu_info.h"
 #include "safe_boot.h"
-#include "hd_dtc_db.h"      // lookupHDDtcDescription() for the /api/dtc/lookup reference panel
 #include "proc_runner.h"    // generic guided-procedure engine (/api/proc/*)
 #include "ecm_algo.h"       // ecmComputeSecurityKey() - reused for the LHC/RHC hand-control unlock (mode 0x0B)
 #include "bcm_algo.h"       // bcmComputeSecurityKey() for the PIN read endpoint
@@ -66,10 +65,12 @@
 #include <Preferences.h>
 #include <nvs_flash.h>
 #include "web_auth.h"
+#include "web_server_internal.h"
 #include "ws_frame.h"
 #include "device_secrets.h"
 
-static WebServer server(80);
+namespace HdWeb { WebServer server(80); }
+using namespace HdWeb;
 
 // Operator heartbeat ("deadman"): the web UI sends {"action":"heartbeat"} over the WebSocket every second
 // (or POST /api/heartbeat when the WebSocket is down), and every authenticated API call counts too. If an output
@@ -80,15 +81,18 @@ static const uint32_t    OPERATOR_HEARTBEAT_TIMEOUT_MS = 4000;
 static inline void noteOperatorAlive() { s_lastOperatorHeartbeatMs = millis(); }
 
 // Registers an /api/* route that requires a logged-in session (see web_auth.h).
-static void onApi(const char *uri, HTTPMethod method, WebServer::THandlerFunction handler) {
+namespace HdWeb {
+void onApi(const char *uri, HTTPMethod method, WebServer::THandlerFunction handler) {
     server.on(uri, method, WebAuth::guard(server, [handler]() {
         noteOperatorAlive();
         handler();
     }));
 }
+}  // namespace HdWeb
 
 // Escapes a C string for safe embedding in a JSON string literal.
-static void jsonEscapeInto(char *destinationBuffer, size_t destinationCapacity, const char *sourceText) {
+namespace HdWeb {
+void jsonEscapeInto(char *destinationBuffer, size_t destinationCapacity, const char *sourceText) {
     size_t writtenOffset = 0;
     if (destinationCapacity == 0) return;
     for (; sourceText && *sourceText && writtenOffset + 7 < destinationCapacity; ++sourceText) {
@@ -99,6 +103,7 @@ static void jsonEscapeInto(char *destinationBuffer, size_t destinationCapacity, 
     }
     destinationBuffer[writtenOffset] = '\0';
 }
+}  // namespace HdWeb
 
 // Connected RFC 6455 WebSocket clients upgraded on "/ws"
 static const size_t MAX_WS_CLIENTS = 4;
@@ -108,26 +113,22 @@ static bool         wsClientWasConnected[MAX_WS_CLIENTS] = {false, false, false,
 static const size_t  WS_RX_BUF_SIZE = 512;   // UI commands are < 200 B; anything bigger is a protocol violation
 static uint8_t       wsRxBuf[MAX_WS_CLIENTS][WS_RX_BUF_SIZE];
 static size_t        wsRxLen[MAX_WS_CLIENTS] = {0, 0, 0, 0};
-static volatile bool     live_stream_0200_enabled = false;
-static volatile uint32_t live_stream_0200_module  = HD_ECU_ECM;
+namespace HdWeb { volatile bool     live_stream_0200_enabled = false; }
+namespace HdWeb { volatile uint32_t live_stream_0200_module  = HD_ECU_ECM; }
 static volatile bool     s_any_ws_client          = false;   // refreshed by the web loop, read by the poller task
-static bool         outputs_view_active      = false;
-static bool         abs_outputs_view_active  = false;
-static volatile uint32_t last_live_stream_0200_ms = 0;
+namespace HdWeb { bool         outputs_view_active      = false; }
+namespace HdWeb { bool         abs_outputs_view_active  = false; }
+namespace HdWeb { volatile uint32_t last_live_stream_0200_ms = 0; }
 static uint32_t     last_voltage_check_ms    = 0;
 
 // Static Core 1 work structs & JSON buffers (prevents FreeRTOS loopTask stack overflow)
-static const size_t ECM_0200_JSON_BUFFER_SIZE = 2560;
-static const size_t ABS_0200_JSON_BUFFER_SIZE = 1536;
-static const size_t BCM_0200_JSON_BUFFER_SIZE = 1536;
 
-static EcmInputs0200   s_web_ecm_inputs;
-static AbsInputs0200   s_web_abs_inputs;
-static BcmInputs0200   s_web_bcm_inputs;
+namespace HdWeb { EcmInputs0200   s_web_ecm_inputs; }
+namespace HdWeb { AbsInputs0200   s_web_abs_inputs; }
+namespace HdWeb { BcmInputs0200   s_web_bcm_inputs; }
 // 123 B per record. 48 records covers what a 256-byte ISO-TP response can carry (63) for any real module;
 // the read_dtc reply flags "list_full" if the buffer filled up.
-static const uint8_t WEB_MAX_DTCS = 48;
-static HDDtcRecord s_web_dtcs[WEB_MAX_DTCS];
+namespace HdWeb { HDDtcRecord s_web_dtcs[WEB_MAX_DTCS]; }
 
 // ---- Live DID 0x0200 poller task (own buffers; the web loop only broadcasts finished frames) ----
 static EcmInputs0200     s_poll_ecm;
@@ -135,19 +136,19 @@ static AbsInputs0200     s_poll_abs;
 static BcmInputs0200     s_poll_bcm;
 static char              s_stream_json[ECM_0200_JSON_BUFFER_SIZE];
 static GenInputs0200     s_poll_gen;
-static GenInputs0200     s_web_gen_inputs;
-static char              s_http_gen_json[2048];
+namespace HdWeb { GenInputs0200     s_web_gen_inputs; }
+namespace HdWeb { char              s_http_gen_json[2048]; }
 static size_t            s_stream_len        = 0;
 static volatile uint32_t s_stream_seq        = 0;   // incremented by the poller per published frame
 static uint32_t          s_stream_sent_seq   = 0;   // owned by the web loop
 static SemaphoreHandle_t s_stream_mutex      = nullptr;
 static TaskHandle_t      s_poll_task_handle  = nullptr;
 static char            s_ws_ecm_json[ECM_0200_JSON_BUFFER_SIZE];
-static char            s_http_ecm_json[ECM_0200_JSON_BUFFER_SIZE];
+namespace HdWeb { char            s_http_ecm_json[ECM_0200_JSON_BUFFER_SIZE]; }
 static char            s_ws_abs_json[ABS_0200_JSON_BUFFER_SIZE];
-static char            s_http_abs_json[ABS_0200_JSON_BUFFER_SIZE];
+namespace HdWeb { char            s_http_abs_json[ABS_0200_JSON_BUFFER_SIZE]; }
 static char            s_ws_bcm_json[BCM_0200_JSON_BUFFER_SIZE];
-static char            s_http_bcm_json[BCM_0200_JSON_BUFFER_SIZE];
+namespace HdWeb { char            s_http_bcm_json[BCM_0200_JSON_BUFFER_SIZE]; }
 
 // ============================================================================
 // Self-Contained RFC 3174 SHA-1 & RFC 4648 Base64 for WebSocket Handshake
@@ -258,7 +259,8 @@ static void encodeRfc6455Base64(const uint8_t *sourceBytes, size_t sourceLength,
 // ============================================================================
 // Helper: Map HD CAN Request ID to Module Acronym
 // ============================================================================
-static const char* lookupModuleName(uint32_t canId) {
+namespace HdWeb {
+const char* lookupModuleName(uint32_t canId) {
     switch (canId) {
         case HD_ECU_SCM:    return "SCM";
         case HD_ECU_EHCU:   return "EHCU";
@@ -272,6 +274,7 @@ static const char* lookupModuleName(uint32_t canId) {
         default:                return "";
     }
 }
+}  // namespace HdWeb
 
 // ============================================================================
 // Helper: Stream Flash-Resident PROGMEM Assets in 4 KB Chunks
@@ -436,7 +439,8 @@ static void checkAndBroadcastAbsOutputsSafeguard() {
 }
 
 // Shared JSON for an actuator command result (WebSocket broadcast + HTTP reply).
-static void formatActuatorResponseJson(char *out, size_t outLen, const char *moduleName, uint32_t targetId,
+namespace HdWeb {
+void formatActuatorResponseJson(char *out, size_t outLen, const char *moduleName, uint32_t targetId,
                                        bool succeeded, const ActuatorOutputResult &r) {
     snprintf(out, outLen,
              "{\"type\":\"actuator_response\",\"module\":\"%s\",\"target_id\":\"0x%03X\",\"ok\":%s,"
@@ -449,6 +453,7 @@ static void formatActuatorResponseJson(char *out, size_t outLen, const char *mod
              r.rpm_interlock ? "true" : "false", r.speed_interlock ? "true" : "false", r.speed_unknown ? "true" : "false",
              r.nrc, r.tx_frame_hex, r.rx_frame_hex, r.message);
 }
+}  // namespace HdWeb
 
 void MainWebServer::processWsActionJson(const char *messageBuffer) {
     if (messageBuffer == nullptr || messageBuffer[0] == '\0') return;
@@ -962,7 +967,7 @@ void MainWebServer::setLiveStream0200(bool enableStreaming) {
         // Set timestamp to millis() so the initial HTTP /api/uds/inputs query does not
         // collide back-to-back with the 200ms WebSocket poll in the same loop iteration.
         last_live_stream_0200_ms = millis();
-        Serial.printf("[WS-0200] Live telemetry stream ENABLED for %s (0x%03X) DID 0x0200 (Standard 0x3E paused; 0x22 0200 acts as functional keep-alive).\n",
+        Serial.printf("[WS-0200] Live telemetry stream ENABLED for %s (0x%03lX) DID 0x0200 (Standard 0x3E paused; 0x22 0200 acts as functional keep-alive).\n",
                       lookupModuleName(targetModuleId),
                       targetModuleId);
     } else {
@@ -974,7 +979,7 @@ void MainWebServer::setLiveStream0200(bool enableStreaming) {
         if (resumeTargetModuleId >= HD_MIN_DIAG_ID && resumeTargetModuleId <= HD_MAX_DIAG_ID) {
             UdsHandler::setTesterPresent(true, resumeTargetModuleId);
         }
-        Serial.printf("[WS-0200] Live telemetry stream STOPPED for DID 0x0200 -> Resumed standard TesterPresent (0x3E 00 every 2000ms) on 0x%03X.\n",
+        Serial.printf("[WS-0200] Live telemetry stream STOPPED for DID 0x0200 -> Resumed standard TesterPresent (0x3E 00 every 2000ms) on 0x%03lX.\n",
                       resumeTargetModuleId);
     }
 }
@@ -992,7 +997,7 @@ void MainWebServer::handleClient() {
     if (UdsHandler::serviceActuatorTimers(resetDid, resetTargetId, resetTxHex, sizeof(resetTxHex))) {
         char autoResetJson[300];
         snprintf(autoResetJson, sizeof(autoResetJson),
-                 "{\"type\":\"actuator_response\",\"module\":\"%s\",\"target_id\":\"0x%03X\",\"ok\":true,"
+                 "{\"type\":\"actuator_response\",\"module\":\"%s\",\"target_id\":\"0x%03lX\",\"ok\":true,"
                  "\"did\":\"%04X\",\"state\":0,\"auto_reset\":true,\"is_positive\":true,\"tx_hex\":\"%s\","
                  "\"message\":\"Pulse complete -> Returned control to ECU [%s].\"}",
                  (resetTargetId == HD_ECU_ABS) ? "abs" : "ecm",
@@ -1130,9 +1135,9 @@ static void liveStreamPollTask(void *taskParam) {
 // request at a time on a single task, so these are safe to reuse across routes - doing so saves several KB of
 // DRAM versus a separate static buffer per endpoint (each "static" local otherwise reserves .bss for the life
 // of the program, not just while in use).
-static char g_apiBufBig[9216];     // ecm/bcm/rad/spdo special catalog & profile responses (largest JSON; the radio speaker-configuration list alone is ~4 KB)
-static char g_apiBufMed[3584];     // ecm/outputs + bcm/outputs catalog & profile responses, ecu/info/plan
-static char g_apiBufSmall[1280];   // every other single-item JSON response (read/run/restore/raw/status/vin/item)
+namespace HdWeb { char g_apiBufBig[9216]; }     // ecm/bcm/rad/spdo special catalog & profile responses (largest JSON; the radio speaker-configuration list alone is ~4 KB)
+namespace HdWeb { char g_apiBufMed[3584]; }     // ecm/outputs + bcm/outputs catalog & profile responses, ecu/info/plan
+namespace HdWeb { char g_apiBufSmall[1280]; }   // every other single-item JSON response (read/run/restore/raw/status/vin/item)
 
 // ----------------------------------------------------------------------------
 // BCM key-FOB helpers (shared by /api/bcm/fob_status and /api/bcm/fob_write).
@@ -1142,16 +1147,19 @@ static char g_apiBufSmall[1280];   // every other single-item JSON response (rea
 // ----------------------------------------------------------------------------
 
 // Append the DID payload (everything past SID + 2 DID bytes) of a positive reply as uppercase hex.
-static void bcmPayloadHex(const UdsRawResult &rr, char *out, size_t outLen) {
+namespace HdWeb {
+void bcmPayloadHex(const UdsRawResult &rr, char *out, size_t outLen) {
     out[0] = 0;
     if (!rr.got_reply || !rr.positive || rr.len <= 3) return;
     size_t q = 0;
     for (uint8_t i = 3; i < rr.len && q + 2 < outLen; i++) q += snprintf(out + q, outLen - q, "%02X", rr.data[i]);
 }
+}  // namespace HdWeb
 
 // Unlock the BCM (Security Access, BCM algorithm). A 0x0000 seed means "already unlocked / no key" and the
 // key is NOT sent. Retries the seed request up to `tries` times for the flaky bridge. Returns true if unlocked.
-static bool bcmUnlockRetry(int tries) {
+namespace HdWeb {
+bool bcmUnlockRetry(int tries) {
     for (int attempt = 0; attempt < tries; attempt++) {
         UdsRawResult r;
         uint8_t seedReq[2] = {0x27, 0x01};
@@ -1171,12 +1179,14 @@ static bool bcmUnlockRetry(int tries) {
     }
     return false;
 }
+}  // namespace HdWeb
 
 // Read a DID up to 6 times and only accept a value once ANY two reads agree (returns early then). Uses the
 // same per-read budget that "Read ECU information" uses and never errors with (readDid: 500 ms + a short pause
 // between tries) - that short-timeout-but-retry-often pattern is what makes it reliable over the WiFi bridge.
 // If no two of the six agree, falls back to the first non-empty read. *confirmed is true only on a 2-of-N match.
-static void bcmReadDidConfirmed(uint8_t didHi, uint8_t didLo, char *out, size_t outLen, bool *confirmed) {
+namespace HdWeb {
+void bcmReadDidConfirmed(uint8_t didHi, uint8_t didLo, char *out, size_t outLen, bool *confirmed) {
     out[0] = 0; *confirmed = false;
     char samples[6][40]; int ns = 0;
     for (int t = 0; t < 6; t++) {
@@ -1194,9 +1204,11 @@ static void bcmReadDidConfirmed(uint8_t didHi, uint8_t didLo, char *out, size_t 
     }
     for (int p = 0; p < ns; p++) if (samples[p][0]) { strncpy(out, samples[p], outLen - 1); out[outLen - 1] = 0; return; }
 }
+}  // namespace HdWeb
 
 // Parse a hex string (no separators) into bytes. Returns the byte count, 0 on malformed/odd-length input.
-static uint8_t bcmHexToBytes(const char *hex, uint8_t *out, uint8_t maxBytes) {
+namespace HdWeb {
+uint8_t bcmHexToBytes(const char *hex, uint8_t *out, uint8_t maxBytes) {
     size_t n = strlen(hex);
     if (n == 0 || (n & 1) || (n / 2) > maxBytes) return 0;
     auto nib = [](char c) -> int {
@@ -1212,6 +1224,7 @@ static uint8_t bcmHexToBytes(const char *hex, uint8_t *out, uint8_t maxBytes) {
     }
     return (uint8_t)(n / 2);
 }
+}  // namespace HdWeb
 
 // ----------------------------------------------------------------------------
 // Hand Control (LHC 0x7E3 / RHC 0x7E5) "Cruise / Push-to-Talk side" special function now lives in its own
@@ -1338,7 +1351,7 @@ void MainWebServer::init() {
 
         char activeIdHex[16] = "NONE";
         if (settings.active_module_id != 0) {
-            snprintf(activeIdHex, sizeof(activeIdHex), "0x%03X", settings.active_module_id);
+            snprintf(activeIdHex, sizeof(activeIdHex), "0x%03lX", settings.active_module_id);
         }
 
         const char *canChipStr = (settings.can_chip_type == CAN_CHIP_TJA1043) ? "tja1043" : "plain";
@@ -1348,11 +1361,11 @@ void MainWebServer::init() {
             json,
             sizeof(json),
             "{\"app_name\":\"%s\",\"node_name\":\"%s\",\"copyright\":\"%s\",\"fw_version\":\"%s\",\"fw_build\":\"%s\","
-            "\"chip\":\"%s\",\"rev\":%d,\"cpu_mhz\":%u,\"uptime\":%lu,\"free_heap\":%u,\"heap\":%u,"
-            "\"flash\":%u,\"sketch_size\":%u,\"ota_slot_size\":%u,\"mac\":\"%s\","
-            "\"wifi_mode\":\"%s\",\"wifi_ssid\":\"%s\",\"nvs_ssid\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,\"can_bitrate\":%u,\"bus_state\":\"%s\","
+            "\"chip\":\"%s\",\"rev\":%d,\"cpu_mhz\":%lu,\"uptime\":%lu,\"free_heap\":%lu,\"heap\":%lu,"
+            "\"flash\":%lu,\"sketch_size\":%lu,\"ota_slot_size\":%u,\"mac\":\"%s\","
+            "\"wifi_mode\":\"%s\",\"wifi_ssid\":\"%s\",\"nvs_ssid\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,\"can_bitrate\":%lu,\"bus_state\":\"%s\","
             "\"active_module_id\":\"%s\",\"active_module_name\":\"%s\",\"tester_present\":%s,"
-            "\"can_rx\":%u,\"can_tx\":%u,\"can_err\":%u,\"uds_queries\":%u,\"uds_replies\":%u,\"safeboot_gpio\":%d,"
+            "\"can_rx\":%lu,\"can_tx\":%lu,\"can_err\":%lu,\"uds_queries\":%lu,\"uds_replies\":%lu,\"safeboot_gpio\":%d,"
             "\"can_chip\":\"%s\",\"can_tx_pin\":%u,\"can_rx_pin\":%u,"
             "\"tja_stb_pin\":%u,\"tja_en_pin\":%u,\"tja_err_pin\":%u,\"tja_led_pin\":%u}",
             APP_NAME_STR,
@@ -1421,7 +1434,7 @@ void MainWebServer::init() {
         strncpy(settings.active_module_name, moduleName, sizeof(settings.active_module_name) - 1);
         settings.active_module_name[sizeof(settings.active_module_name) - 1] = '\0';
 
-        Serial.printf("[WEB] POST /api/uds/module/select -> Active ECU: 0x%03X (%s), Response ID: 0x%03X\n",
+        Serial.printf("[WEB] POST /api/uds/module/select -> Active ECU: 0x%03lX (%s), Response ID: 0x%03lX\n",
                       moduleId, strlen(moduleName) ? moduleName : "CUSTOM", moduleId + 8);
 
         // Start 2-second TesterPresent keepalive on Core 0
@@ -1431,7 +1444,7 @@ void MainWebServer::init() {
         snprintf(
             json,
             sizeof(json),
-            "{\"ok\":true,\"id\":\"0x%03X\",\"name\":\"%s\",\"response_id\":\"0x%03X\",\"tester_present\":true}",
+            "{\"ok\":true,\"id\":\"0x%03lX\",\"name\":\"%s\",\"response_id\":\"0x%03lX\",\"tester_present\":true}",
             moduleId,
             moduleName,
             moduleId + 8
@@ -1447,7 +1460,7 @@ void MainWebServer::init() {
     // ------------------------------------------------------------------------
     auto handleModuleExit = []() {
         if (settings.active_module_id != 0) {
-            Serial.printf("[WEB] POST /api/uds/module/exit -> Exiting ECU 0x%03X (%s)\n",
+            Serial.printf("[WEB] POST /api/uds/module/exit -> Exiting ECU 0x%03lX (%s)\n",
                           settings.active_module_id, settings.active_module_name);
         }
         if (abs_outputs_view_active || UdsHandler::isAbsOutputsPageActive()) {
@@ -1478,1671 +1491,12 @@ void MainWebServer::init() {
     onApi("/api/module/exit", HTTP_POST, handleModuleExit);
     onApi("/api/uds/module/exit", HTTP_POST, handleModuleExit);
 
-    // ------------------------------------------------------------------------
-    // 5. POST /api/uds/read_did - Single Synchronous DID Query (with auto-retry)
-    // ------------------------------------------------------------------------
-    auto handleReadSingleDid = []() {
-        uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : 0x7E0;
-        if (server.hasArg("id")) {
-            String moduleIdArgText = server.arg("id");
-            moduleIdArgText.trim();
-            if (moduleIdArgText.startsWith("0x") || moduleIdArgText.startsWith("0X")) {
-                target_id = (uint32_t)strtoul(moduleIdArgText.c_str(), nullptr, 16);
-            } else {
-                target_id = (uint32_t)moduleIdArgText.toInt();
-            }
-        }
-
-        uint16_t did = HD_DID_VIN;
-        if (server.hasArg("did")) {
-            String didArg = server.arg("did");
-            didArg.trim();
-            if (didArg.startsWith("0x") || didArg.startsWith("0X")) {
-                did = (uint16_t)strtoul(didArg.c_str(), nullptr, 16);
-            } else {
-                did = (uint16_t)didArg.toInt();
-            }
-        }
-
-        Serial.printf("[WEB] POST /api/uds/read_did -> Target ECU: 0x%03X, DID: 0x%04X\n", target_id, did);
-
-        // If requesting DID 0x0200 (Read Module Inputs) for ABS (0x7E1), BCM (0x7E2), or ECM (0x7E0), parse & broadcast via WebSocket
-        if (did == HD_DID_ECM_LIVE_INPUTS) {
-            if (target_id == HD_ECU_ABS) {
-                bool gotAbs = UdsHandler::readAbsInputs0200Synchronous(target_id, s_web_abs_inputs, 650);
-                if (gotAbs) {
-                    MainWebServer::broadcastAbsInputs0200(s_web_abs_inputs);
-                    MainWebServer::serializeAbsInputs0200Json(s_web_abs_inputs, s_http_abs_json, sizeof(s_http_abs_json), true);
-                    server.send(200, "application/json", s_http_abs_json);
-                    return;
-                }
-                server.send(200, "application/json", "{\"ok\":false,\"no_reply\":true,\"module\":\"abs\",\"did\":\"0200\",\"error\":\"No ECU Response\"}");
-                return;
-            }
-            if (target_id == HD_ECU_BCM) {
-                bool gotBcm = UdsHandler::readBcmInputs0200Synchronous(target_id, s_web_bcm_inputs, 650);
-                if (gotBcm) {
-                    MainWebServer::broadcastBcmInputs0200(s_web_bcm_inputs);
-                    MainWebServer::serializeBcmInputs0200Json(s_web_bcm_inputs, s_http_bcm_json, sizeof(s_http_bcm_json), true);
-                    server.send(200, "application/json", s_http_bcm_json);
-                    return;
-                }
-                server.send(200, "application/json", "{\"ok\":false,\"no_reply\":true,\"module\":\"bcm\",\"did\":\"0200\",\"error\":\"No ECU Response\"}");
-                return;
-            }
-
-            if (findGenModule(target_id)) {
-                if (UdsHandler::readGenInputs0200Synchronous(target_id, s_web_gen_inputs, 650)) {
-                    MainWebServer::broadcastGenInputs0200(s_web_gen_inputs);
-                    MainWebServer::serializeGenInputs0200Json(s_web_gen_inputs, s_http_gen_json, sizeof(s_http_gen_json), true);
-                    server.send(200, "application/json", s_http_gen_json);
-                } else {
-                    server.send(200, "application/json", "{\"ok\":false,\"no_reply\":true,\"did\":\"0200\",\"error\":\"No ECU Response\"}");
-                }
-                return;
-            }
-
-            bool got0200 = UdsHandler::readEcmInputs0200Synchronous(target_id, s_web_ecm_inputs, 650);
-            if (got0200) {
-                MainWebServer::broadcastEcmInputs0200(s_web_ecm_inputs);
-                MainWebServer::serializeEcmInputs0200Json(s_web_ecm_inputs, s_http_ecm_json, sizeof(s_http_ecm_json), true);
-                server.send(200, "application/json", s_http_ecm_json);
-                return;
-            }
-            server.send(200, "application/json", "{\"ok\":false,\"no_reply\":true,\"module\":\"ecm\",\"did\":\"0200\",\"error\":\"No ECU Response\"}");
-            return;
-        }
-
-        char readValue[48] = {0};
-        UdsHandler::setDiagnosticSequenceActive(true);
-        bool got = UdsHandler::readDidSynchronous(target_id, did, readValue, sizeof(readValue), 600);
-        UdsHandler::setDiagnosticSequenceActive(false);
-
-        char json[256];
-        snprintf(
-            json,
-            sizeof(json),
-            "{\"ok\":true,\"module_id\":\"0x%03X\",\"module_name\":\"%s\",\"did\":\"0x%04X\",\"got\":%s,\"value\":\"%s\"}",
-            target_id,
-            lookupModuleName(target_id),
-            did,
-            got ? "true" : "false",
-            got ? readValue : "N/A (No ECU Response)"
-        );
-        server.send(200, "application/json", json);
-    };
-    onApi("/api/uds/read_did", HTTP_POST, handleReadSingleDid);
-    // ------------------------------------------------------------------------
-    // Read ECU Information (database driven, see ecu_info.h)
-    //     POST /api/ecu/info/plan?id=0x7E2          -> item list chosen from the module identification string
-    //     POST /api/ecu/info/item?id=0x7E2&i=<n>    -> read + decode one item
-    // ------------------------------------------------------------------------
-    auto ecuInfoModuleId = []() -> uint32_t {
-        uint32_t moduleId = settings.active_module_id != 0 ? settings.active_module_id : 0x7E0;
-        if (server.hasArg("id")) {
-            String a = server.arg("id");
-            a.trim();
-            moduleId = (a.startsWith("0x") || a.startsWith("0X")) ? (uint32_t)strtoul(a.c_str(), nullptr, 16) : (uint32_t)a.toInt();
-        }
-        return moduleId;
-    };
-    onApi("/api/ecu/info/plan", HTTP_POST, [ecuInfoModuleId]() {
-        char *responseBuffer = g_apiBufMed;
-        MainWebServer::setLiveStream0200(false);
-        EcuInfo::plan(ecuInfoModuleId(), responseBuffer, sizeof(g_apiBufMed));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/ecu/vin", HTTP_POST, [ecuInfoModuleId]() {
-        char *responseBuffer = g_apiBufSmall;
-        EcuInfo::vinJson(ecuInfoModuleId(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/ecu/info/item", HTTP_POST, [ecuInfoModuleId]() {
-        char *responseBuffer = g_apiBufSmall;
-        int itemIndex = server.hasArg("i") ? server.arg("i").toInt() : 0;
-        EcuInfo::item(ecuInfoModuleId(), (uint8_t)(itemIndex < 0 ? 0 : itemIndex), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-
-    onApi("/api/uds/read_did", HTTP_GET, handleReadSingleDid);
-
-    // ------------------------------------------------------------------------
-    // 5.2 POST /api/uds/ecu_info - Sequential DID Query: 0xF1EF, 0xF1EA, 0xF1ED, 0xF1EE
-    // ------------------------------------------------------------------------
-    onApi("/api/uds/ecu_info", HTTP_POST, []() {
-        uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : 0x7E0;
-        if (server.hasArg("id")) {
-            String moduleIdArgText = server.arg("id");
-            moduleIdArgText.trim();
-            if (moduleIdArgText.startsWith("0x") || moduleIdArgText.startsWith("0X")) {
-                target_id = (uint32_t)strtoul(moduleIdArgText.c_str(), nullptr, 16);
-            } else {
-                target_id = (uint32_t)moduleIdArgText.toInt();
-            }
-        }
-
-        Serial.printf("[WEB] POST /api/uds/ecu_info -> Reading all 4 DIDs from ECU 0x%03X\n", target_id);
-
-        char vin[48] = {0};
-        char parts[48] = {0};
-        char calib[48] = {0};
-        char homol[48] = {0};
-
-        // Hold diagnostic sequence lock across all 4 DID reads so background TesterPresent (0x3E) never collides
-        UdsHandler::setDiagnosticSequenceActive(true);
-
-        bool gotVin   = UdsHandler::readDidSynchronous(target_id, HD_DID_VIN, vin, sizeof(vin), 600);
-        delay(60);
-        bool gotParts = UdsHandler::readDidSynchronous(target_id, HD_DID_PARTS_NUMBER, parts, sizeof(parts), 600);
-        delay(60);
-        bool gotCalib = UdsHandler::readDidSynchronous(target_id, HD_DID_CALIBRATION_F193, calib, sizeof(calib), 600);
-        if (!gotCalib) {
-            delay(40);
-            gotCalib = UdsHandler::readDidSynchronous(target_id, HD_DID_CALIBRATION_ID, calib, sizeof(calib), 600);
-        }
-        if (gotCalib) {
-            if (target_id == HD_ECU_ECM) UdsHandler::identifyEcuFamily(calib);
-            else if (target_id == HD_ECU_ABS) UdsHandler::identifyAbsFamily(calib);
-            else if (target_id == HD_ECU_BCM) UdsHandler::identifyBcmFamily(calib);
-            else if (findGenModule(target_id)) UdsHandler::identifyGenLayout(target_id, calib);
-        }
-        delay(60);
-        bool gotHomol = UdsHandler::readDidSynchronous(target_id, HD_DID_HOMOLOGATION_ID, homol, sizeof(homol), 600);
-
-        UdsHandler::setDiagnosticSequenceActive(false);
-
-        char json[512];
-        snprintf(
-            json,
-            sizeof(json),
-            "{\"ok\":true,\"module_id\":\"0x%03X\",\"module_name\":\"%s\","
-            "\"vin\":\"%s\",\"parts_number\":\"%s\",\"calibration_id\":\"%s\",\"homologation_id\":\"%s\","
-            "\"status\":{\"vin\":%s,\"parts\":%s,\"calibration\":%s,\"homologation\":%s}}",
-            target_id,
-            lookupModuleName(target_id),
-            gotVin ? vin : "N/A (No ECU Response)",
-            gotParts ? parts : "N/A (No ECU Response)",
-            gotCalib ? calib : "N/A (No ECU Response)",
-            gotHomol ? homol : "N/A (No ECU Response)",
-            gotVin ? "true" : "false",
-            gotParts ? "true" : "false",
-            gotCalib ? "true" : "false",
-            gotHomol ? "true" : "false"
-        );
-        server.send(200, "application/json", json);
-    });
-
-    // ------------------------------------------------------------------------
-    // 5.5 POST /api/uds/search_modules - Broadcast TesterPresent (0x7DF) Scan
-    // ------------------------------------------------------------------------
-    onApi("/api/uds/search_modules", HTTP_POST, []() {
-        Serial.println("[WEB] POST /api/uds/search_modules -> Initiating 4000 ms CAN broadcast scan (0x7DF)");
-        uint32_t detectedModuleIds[16] = {0};
-        uint8_t count = 0;
-        // Wait up to 4 seconds (4000 ms) for all modules to reply - some ECUs answer late.
-        UdsHandler::searchModulesSynchronous(detectedModuleIds, 16, &count, 2000);
-
-        // Sort detected modules strictly in ascending order of their ID address
-        for (uint8_t i = 0; i < count; i++) {
-            for (uint8_t j = i + 1; j < count; j++) {
-                if (detectedModuleIds[j] < detectedModuleIds[i]) {
-                    uint32_t swapTemp = detectedModuleIds[i];
-                    detectedModuleIds[i] = detectedModuleIds[j];
-                    detectedModuleIds[j] = swapTemp;
-                }
-            }
-        }
-
-        String json;
-        json.reserve(count * 150 + 64);
-        json = "{\"ok\":true,\"count\":" + String(count) + ",\"modules\":[";
-        for (uint8_t i = 0; i < count; i++) {
-            uint32_t moduleId = detectedModuleIds[i];
-            char moduleIdHex[10];
-            char responseIdHex[10];
-            snprintf(moduleIdHex, sizeof(moduleIdHex), "0x%03X", moduleId);
-            snprintf(responseIdHex, sizeof(responseIdHex), "0x%03X", moduleId + 8);
-
-            const char *acronym = "";
-            String moduleDescriptionText = "";
-            bool isPrimary = false;
-            if (moduleId == HD_ECU_ECM) { acronym = "ECM"; moduleDescriptionText = "ECM (Engine Control Module)"; isPrimary = true; }
-            else if (moduleId == HD_ECU_ABS) { acronym = "ABS"; moduleDescriptionText = "ABS (Anti-lock Braking System)"; isPrimary = true; }
-            else if (moduleId == HD_ECU_BCM) { acronym = "BCM"; moduleDescriptionText = "BCM (Body Control Module)"; isPrimary = true; }
-            else if (moduleId == HD_ECU_LHC) { acronym = "LHC"; moduleDescriptionText = "LHC (Left Hand Controls)"; isPrimary = true; }
-            else if (moduleId == HD_ECU_RHC) { acronym = "RHC"; moduleDescriptionText = "RHC (Right Hand Controls)"; isPrimary = true; }
-            else if (moduleId == HD_ECU_RADIO) { acronym = "RAD"; moduleDescriptionText = "RAD (Radio / Infotainment Module)"; isPrimary = true; }
-            else if (moduleId == HD_ECU_SPEEDO) { acronym = "SPDO"; moduleDescriptionText = "SPDO (Speedometer Module)"; isPrimary = true; }
-            else if (moduleId == HD_ECU_SCM) { acronym = "SCM"; moduleDescriptionText = "SCM (Security Control Module)"; isPrimary = true; }
-            else if (moduleId == HD_ECU_EHCU) { acronym = "EHCU"; moduleDescriptionText = "EHCU (Electro-Hydraulic Control Unit)"; isPrimary = true; }
-            else {
-                moduleDescriptionText = moduleIdHex;
-            }
-
-            if (i > 0) json += ",";
-            json += "{\"id\":" + String(moduleId) + ",\"id_hex\":\"" + String(moduleIdHex) + "\",";
-            json += "\"acronym\":\"" + String(acronym) + "\",";
-            json += "\"description\":\"" + moduleDescriptionText + "\",";
-            json += "\"name\":\"" + moduleDescriptionText + "\",";
-            json += "\"is_primary\":" + String(isPrimary ? "true" : "false") + ",";
-            json += "\"response_id\":\"" + String(responseIdHex) + "\"}";
-        }
-        json += "]}";
-        server.send(200, "application/json", json);
-    });
-
-    // ------------------------------------------------------------------------
-    // 5.6 POST /api/uds/scan_all_dtc - Single-Button Broadcast Discovery + DTC Scan
-    //     Detects all responding HD ECUs (0x7DF) and reads DTC count (0x19) for each
-    // ------------------------------------------------------------------------
-    onApi("/api/uds/scan_all_dtc", HTTP_POST, []() {
-        Serial.println("[WEB] POST /api/uds/scan_all_dtc -> Detecting responding modules (0x7DF) and scanning DTCs (0x19)...");
-        UdsHandler::setDiagnosticSequenceActive(true);
-
-        uint32_t detectedModuleIds[16] = {0};
-        uint8_t count = 0;
-        UdsHandler::searchModulesSynchronous(detectedModuleIds, 16, &count, 2000);   // 2 s
-
-        for (uint8_t i = 0; i < count; i++) {
-            for (uint8_t j = i + 1; j < count; j++) {
-                if (detectedModuleIds[j] < detectedModuleIds[i]) {
-                    uint32_t swapTemp = detectedModuleIds[i];
-                    detectedModuleIds[i] = detectedModuleIds[j];
-                    detectedModuleIds[j] = swapTemp;
-                }
-            }
-        }
-
-        uint16_t totalDtcCount = 0;
-        String json;
-        json.reserve(count * 150 + 64);
-        json = "{\"ok\":true,\"count\":" + String(count) + ",\"modules\":[";
-        for (uint8_t i = 0; i < count; i++) {
-            uint32_t moduleId = detectedModuleIds[i];
-            delay(50);
-            uint8_t dtcCount = 0;
-            bool responded = UdsHandler::readDtcSynchronous(moduleId, s_web_dtcs, WEB_MAX_DTCS, &dtcCount, 1200);
-            if (!responded) dtcCount = 0;
-            totalDtcCount += dtcCount;
-
-            char moduleIdHex[10];
-            char responseIdHex[10];
-            snprintf(moduleIdHex, sizeof(moduleIdHex), "0x%03X", moduleId);
-            snprintf(responseIdHex, sizeof(responseIdHex), "0x%03X", moduleId + 8);
-
-            const char *acronym = "";
-            String moduleDescriptionText = "";
-            bool isPrimary = false;
-            if (moduleId == HD_ECU_ECM) { acronym = "ECM"; moduleDescriptionText = "ECM (Engine Control Module)"; isPrimary = true; }
-            else if (moduleId == HD_ECU_ABS) { acronym = "ABS"; moduleDescriptionText = "ABS (Anti-lock Braking System)"; isPrimary = true; }
-            else if (moduleId == HD_ECU_BCM) { acronym = "BCM"; moduleDescriptionText = "BCM (Body Control Module)"; isPrimary = true; }
-            else if (moduleId == HD_ECU_LHC) { acronym = "LHC"; moduleDescriptionText = "LHC (Left Hand Controls)"; isPrimary = true; }
-            else if (moduleId == HD_ECU_RHC) { acronym = "RHC"; moduleDescriptionText = "RHC (Right Hand Controls)"; isPrimary = true; }
-            else if (moduleId == HD_ECU_RADIO) { acronym = "RAD"; moduleDescriptionText = "RAD (Radio / Infotainment Module)"; isPrimary = true; }
-            else if (moduleId == HD_ECU_SPEEDO) { acronym = "SPDO"; moduleDescriptionText = "SPDO (Speedometer Module)"; isPrimary = true; }
-            else if (moduleId == HD_ECU_SCM) { acronym = "SCM"; moduleDescriptionText = "SCM (Security Control Module)"; isPrimary = true; }
-            else if (moduleId == HD_ECU_EHCU) { acronym = "EHCU"; moduleDescriptionText = "EHCU (Electro-Hydraulic Control Unit)"; isPrimary = true; }
-            else {
-                moduleDescriptionText = moduleIdHex;
-            }
-
-            if (i > 0) json += ",";
-            json += "{\"id\":" + String(moduleId) + ",\"id_hex\":\"" + String(moduleIdHex) + "\",";
-            json += "\"acronym\":\"" + String(acronym) + "\",";
-            json += "\"description\":\"" + moduleDescriptionText + "\",";
-            json += "\"name\":\"" + moduleDescriptionText + "\",";
-            json += "\"is_primary\":" + String(isPrimary ? "true" : "false") + ",";
-            json += "\"response_id\":\"" + String(responseIdHex) + "\",";
-            json += "\"dtc_count\":" + String(dtcCount) + "}";
-        }
-        json += "],\"total_dtcs\":" + String(totalDtcCount) + "}";
-
-        UdsHandler::setDiagnosticSequenceActive(false);
-        server.send(200, "application/json", json);
-    });
-
-    // ------------------------------------------------------------------------
-    // 6. POST /api/uds/read_dtc - Read Diagnostic Trouble Codes (Service 0x19)
-    // ------------------------------------------------------------------------
-    onApi("/api/uds/read_dtc", HTTP_POST, []() {
-        uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : 0x7E0;
-        if (server.hasArg("id")) {
-            String moduleIdArgText = server.arg("id");
-            if (moduleIdArgText.startsWith("0x") || moduleIdArgText.startsWith("0X")) {
-                target_id = (uint32_t)strtoul(moduleIdArgText.c_str(), nullptr, 16);
-            } else {
-                target_id = (uint32_t)moduleIdArgText.toInt();
-            }
-        }
-
-        Serial.printf("[WEB] POST /api/uds/read_dtc -> Reading DTCs from ECU 0x%03X\n", target_id);
-
-        uint8_t count = 0;
-        bool responded = UdsHandler::readDtcSynchronous(target_id, s_web_dtcs, WEB_MAX_DTCS, &count, 1200);
-
-        char modHex[10];
-        snprintf(modHex, sizeof(modHex), "0x%03X", target_id);
-
-        if (!responded) {
-            String json = "{\"ok\":false,\"no_reply\":true,\"module_id\":\"" + String(modHex) + "\",";
-            json += "\"module_name\":\"" + String(lookupModuleName(target_id)) + "\",";
-            json += "\"error\":\"No ECU Response\",\"message\":\"No reply received from module on CAN bus.\"}";
-            server.send(200, "application/json", json);
-            return;
-        }
-
-        String json;
-        json.reserve(count * 180 + 160);
-        json = "{\"ok\":true,\"module_id\":\"" + String(modHex) + "\",";
-        json += "\"module_name\":\"" + String(lookupModuleName(target_id)) + "\",";
-        json += "\"count\":" + String(count) + ",\"list_full\":" + String(count >= WEB_MAX_DTCS ? "true" : "false") + ",\"dtcs\":[";
-
-        for (uint8_t i = 0; i < count; i++) {
-            if (i > 0) json += ",";
-            json += "{\"code\":\"" + String(s_web_dtcs[i].code) + "\",";
-            json += "\"raw_hex\":\"" + String(s_web_dtcs[i].raw_hex) + "\",";
-            json += "\"status_byte\":" + String(s_web_dtcs[i].status_byte) + ",";
-            json += "\"status_desc\":\"" + String(s_web_dtcs[i].status_desc) + "\",";
-            json += "\"description\":\"" + String(s_web_dtcs[i].description) + "\"}";
-        }
-        json += "],\"message\":\"" + String(count > 0 ? "Fault codes detected in ECU memory." : "No fault codes stored in module memory.") + "\"}";
-        server.send(200, "application/json", json);
-    });
-
-    // ------------------------------------------------------------------------
-    // 7. POST /api/uds/clear_dtc - Clear Diagnostic Trouble Codes (Service 0x14)
-    // ------------------------------------------------------------------------
-    onApi("/api/uds/clear_dtc", HTTP_POST, []() {
-        uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : 0x7E0;
-        if (server.hasArg("id")) {
-            String moduleIdArgText = server.arg("id");
-            if (moduleIdArgText.startsWith("0x") || moduleIdArgText.startsWith("0X")) {
-                target_id = (uint32_t)strtoul(moduleIdArgText.c_str(), nullptr, 16);
-            } else {
-                target_id = (uint32_t)moduleIdArgText.toInt();
-            }
-        }
-
-        Serial.printf("[WEB] POST /api/uds/clear_dtc -> Clearing DTCs on ECU 0x%03X\n", target_id);
-
-        bool cleared = UdsHandler::clearDtcSynchronous(target_id, 1000);
-
-        char modHex[10];
-        snprintf(modHex, sizeof(modHex), "0x%03X", target_id);
-
-        if (!cleared) {
-            String json = "{\"ok\":false,\"no_reply\":true,\"module_id\":\"" + String(modHex) + "\",";
-            json += "\"module_name\":\"" + String(lookupModuleName(target_id)) + "\",";
-            json += "\"error\":\"No ECU Response\",\"message\":\"No reply received or negative response from module on CAN bus.\"}";
-            server.send(200, "application/json", json);
-            return;
-        }
-
-        char json[256];
-        snprintf(
-            json,
-            sizeof(json),
-            "{\"ok\":true,\"module_id\":\"0x%03X\",\"module_name\":\"%s\",\"cleared\":true,\"message\":\"Clear DTC command (Service 0x14) acknowledged by ECU.\"}",
-            target_id,
-            lookupModuleName(target_id)
-        );
-        server.send(200, "application/json", json);
-    });
-
-    // ------------------------------------------------------------------------
-    // 8. Read Module Inputs (DID 0x0200 - ECM 0x7E0 [41 Params], ABS 0x7E1 [13 Params], BCM 0x7E2 [12 Params])
-    // ------------------------------------------------------------------------
-    auto handleReadModuleInputs = []() {
-        uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : HD_ECU_ECM;
-        bool hasExplicitId = false;
-        if (server.hasArg("id")) {
-            String moduleIdArgText = server.arg("id");
-            moduleIdArgText.trim();
-            if (moduleIdArgText.length() > 0) {
-                if (moduleIdArgText.startsWith("0x") || moduleIdArgText.startsWith("0X")) {
-                    target_id = (uint32_t)strtoul(moduleIdArgText.c_str(), nullptr, 16);
-                } else {
-                    target_id = (uint32_t)moduleIdArgText.toInt();
-                }
-                if (target_id >= HD_MIN_DIAG_ID && target_id <= HD_MAX_DIAG_ID) {
-                    hasExplicitId = true;
-                }
-            }
-        }
-        if (!hasExplicitId && server.hasArg("module")) {
-            String modArg = server.arg("module");
-            modArg.trim();
-            if (modArg.equalsIgnoreCase("abs")) {
-                target_id = HD_ECU_ABS;
-            } else if (modArg.equalsIgnoreCase("bcm")) {
-                target_id = HD_ECU_BCM;
-            } else if (modArg.equalsIgnoreCase("lhc")) {
-                target_id = HD_ECU_LHC;
-            } else if (modArg.equalsIgnoreCase("rhc")) {
-                target_id = HD_ECU_RHC;
-            } else if (modArg.equalsIgnoreCase("rad") || modArg.equalsIgnoreCase("radio")) {
-                target_id = HD_ECU_RADIO;
-            } else if (modArg.equalsIgnoreCase("spdo") || modArg.equalsIgnoreCase("speedo")) {
-                target_id = HD_ECU_SPEEDO;
-            } else if (modArg.equalsIgnoreCase("scm")) {
-                target_id = HD_ECU_SCM;
-            } else if (modArg.equalsIgnoreCase("ehcu")) {
-                target_id = HD_ECU_EHCU;
-            } else if (modArg.equalsIgnoreCase("ecm")) {
-                target_id = HD_ECU_ECM;
-            }
-        }
-
-        if (server.hasArg("stream")) {
-            String st = server.arg("stream");
-            live_stream_0200_module = target_id;
-            MainWebServer::setLiveStream0200(st == "1" || st == "true" || st == "start");
-        }
-
-        if (target_id == HD_ECU_ABS) {
-            Serial.printf("[WEB] /api/uds/inputs -> Querying ABS DID 0x0200 (ABS Live Sensor Inputs) from ECU 0x%03X\n", target_id);
-            bool got = UdsHandler::readAbsInputs0200Synchronous(target_id, s_web_abs_inputs, 650);
-            last_live_stream_0200_ms = millis();
-            if (got) {
-                MainWebServer::broadcastAbsInputs0200(s_web_abs_inputs);
-                MainWebServer::serializeAbsInputs0200Json(s_web_abs_inputs, s_http_abs_json, sizeof(s_http_abs_json), true);
-                server.send(200, "application/json", s_http_abs_json);
-                return;
-            }
-
-            char errAbs[256];
-            snprintf(
-                errAbs,
-                sizeof(errAbs),
-                "{\"ok\":false,\"no_reply\":true,\"type\":\"live_data\",\"module\":\"abs\",\"module_id\":\"0x%03X\",\"did\":\"0200\",\"error\":\"No ECU Response\"}",
-                target_id
-            );
-            server.send(200, "application/json", errAbs);
-            return;
-        }
-
-        if (target_id == HD_ECU_BCM) {
-            Serial.printf("[WEB] /api/uds/inputs -> Querying BCM DID 0x0200 (BCM Live Body & Security Inputs) from ECU 0x%03X\n", target_id);
-            bool got = UdsHandler::readBcmInputs0200Synchronous(target_id, s_web_bcm_inputs, 650);
-            last_live_stream_0200_ms = millis();
-            if (got) {
-                MainWebServer::broadcastBcmInputs0200(s_web_bcm_inputs);
-                MainWebServer::serializeBcmInputs0200Json(s_web_bcm_inputs, s_http_bcm_json, sizeof(s_http_bcm_json), true);
-                server.send(200, "application/json", s_http_bcm_json);
-                return;
-            }
-
-            char errBcm[256];
-            snprintf(
-                errBcm,
-                sizeof(errBcm),
-                "{\"ok\":false,\"no_reply\":true,\"type\":\"live_data\",\"module\":\"bcm\",\"module_id\":\"0x%03X\",\"did\":\"0200\",\"error\":\"No ECU Response\"}",
-                target_id
-            );
-            server.send(200, "application/json", errBcm);
-            return;
-        }
-
-        if (findGenModule(target_id)) {
-            bool gotGen = UdsHandler::readGenInputs0200Synchronous(target_id, s_web_gen_inputs, 650);
-            last_live_stream_0200_ms = millis();
-            if (gotGen) {
-                MainWebServer::broadcastGenInputs0200(s_web_gen_inputs);
-                MainWebServer::serializeGenInputs0200Json(s_web_gen_inputs, s_http_gen_json, sizeof(s_http_gen_json), true);
-                server.send(200, "application/json", s_http_gen_json);
-            } else {
-                char errGen[256];
-                snprintf(errGen, sizeof(errGen),
-                    "{\"ok\":false,\"no_reply\":true,\"type\":\"live_data\",\"module\":\"%s\",\"module_id\":\"0x%03X\",\"did\":\"0200\",\"error\":\"No ECU Response\"}",
-                    lookupModuleName(target_id), target_id);
-                server.send(200, "application/json", errGen);
-            }
-            return;
-        }
-
-        if (target_id != HD_ECU_ECM) {
-            Serial.printf("[WEB] /api/uds/inputs -> Module 0x%03X (%s) does not use ECM 0x0200 profile.\n", target_id, lookupModuleName(target_id));
-            char errOther[256];
-            snprintf(
-                errOther,
-                sizeof(errOther),
-                "{\"ok\":false,\"no_reply\":true,\"type\":\"live_data\",\"module\":\"%s\",\"module_id\":\"0x%03X\",\"did\":\"0200\",\"error\":\"DID 0x0200 not supported on this module\"}",
-                lookupModuleName(target_id),
-                target_id
-            );
-            server.send(200, "application/json", errOther);
-            return;
-        }
-
-        Serial.printf("[WEB] /api/uds/inputs -> Querying ECM DID 0x0200 (41 Parameters) from ECU 0x%03X\n", target_id);
-
-        bool got = UdsHandler::readEcmInputs0200Synchronous(target_id, s_web_ecm_inputs, 650);
-        last_live_stream_0200_ms = millis();
-        if (got) {
-            MainWebServer::broadcastEcmInputs0200(s_web_ecm_inputs);
-            MainWebServer::serializeEcmInputs0200Json(s_web_ecm_inputs, s_http_ecm_json, sizeof(s_http_ecm_json), true);
-            server.send(200, "application/json", s_http_ecm_json);
-            return;
-        }
-
-        char errJson[256];
-        snprintf(
-            errJson,
-            sizeof(errJson),
-            "{\"ok\":false,\"no_reply\":true,\"type\":\"live_data\",\"module\":\"ecm\",\"module_id\":\"0x%03X\",\"did\":\"0200\",\"error\":\"No ECU Response\"}",
-            target_id
-        );
-        server.send(200, "application/json", errJson);
-    };
-    onApi("/api/uds/inputs", HTTP_POST, handleReadModuleInputs);
-    onApi("/api/uds/inputs", HTTP_GET, handleReadModuleInputs);
-
-    onApi("/api/uds/inputs/stream", HTTP_POST, []() {
-        bool enable = true;
-        if (server.hasArg("enable")) {
-            String e = server.arg("enable");
-            enable = (e == "1" || e == "true" || e == "start");
-        }
-        MainWebServer::setLiveStream0200(enable);
-        server.send(200, "application/json", enable ? "{\"ok\":true,\"streaming\":true}" : "{\"ok\":true,\"streaming\":false}");
-    });
-
-    onApi("/api/uds/outputs", HTTP_POST, []() {
-        uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : HD_ECU_ECM;
-        if (server.hasArg("id")) {
-            String moduleIdArgText = server.arg("id");
-            moduleIdArgText.trim();
-            if (moduleIdArgText.startsWith("0x") || moduleIdArgText.startsWith("0X")) {
-                target_id = (uint32_t)strtoul(moduleIdArgText.c_str(), nullptr, 16);
-            } else {
-                target_id = (uint32_t)moduleIdArgText.toInt();
-            }
-        }
-        if (server.hasArg("module") && server.arg("module").equalsIgnoreCase("abs")) {
-            target_id = HD_ECU_ABS;
-        }
-
-        uint16_t did = (target_id == HD_ECU_ABS) ? HD_DID_ACT_ABS_PUMP_MOTOR : HD_DID_ACT_FUEL_PUMP;
-        if (server.hasArg("did")) {
-            String didArg = server.arg("did");
-            didArg.trim();
-            if (didArg.startsWith("0x") || didArg.startsWith("0X")) {
-                did = (uint16_t)strtoul(didArg.c_str(), nullptr, 16);
-            } else {
-                did = (uint16_t)strtoul(didArg.c_str(), nullptr, 16);
-            }
-        }
-        uint8_t state = server.hasArg("state") ? (uint8_t)server.arg("state").toInt() : 1;
-
-        if (!(target_id == HD_ECU_ABS || did == HD_DID_ACT_ABS_PUMP_MOTOR)) {
-            server.send(404, "application/json", "{\"ok\":false,\"error\":\"ECM output tests moved to /api/ecm/outputs\"}");
-            return;
-        }
-        outputs_view_active = true;
-        ActuatorOutputResult actuatorResult;
-        bool succeeded = false;
-        if (target_id == HD_ECU_ABS || did == HD_DID_ACT_ABS_PUMP_MOTOR) {
-            abs_outputs_view_active = true;
-            const bool confirmSpeed = server.hasArg("confirm_speed") && server.arg("confirm_speed") == "1";
-            succeeded = UdsHandler::controlAbsActuatorOutput(did, state, actuatorResult, 600, confirmSpeed);
-        } else {
-            succeeded = UdsHandler::controlActuatorOutput(target_id, did, state, actuatorResult, 550);
-        }
-
-        const bool isAbs = (target_id == HD_ECU_ABS || did == HD_DID_ACT_ABS_PUMP_MOTOR);
-        char respJson[560];
-        formatActuatorResponseJson(respJson, sizeof(respJson), isAbs ? "abs" : "ecm", isAbs ? HD_ECU_ABS : target_id,
-                                   succeeded, actuatorResult);
-        MainWebServer::broadcastWsJson(respJson);
-        server.send(200, "application/json", respJson);
-    });
-
-    onApi("/api/uds/outputs/cleanup", HTTP_POST, []() {
-        uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : HD_ECU_ECM;
-        if (server.hasArg("module") && server.arg("module").equalsIgnoreCase("abs")) {
-            target_id = HD_ECU_ABS;
-        }
-        outputs_view_active = false;
-        if (abs_outputs_view_active || target_id == HD_ECU_ABS || UdsHandler::isAbsOutputsPageActive()) {
-            abs_outputs_view_active = false;
-            UdsHandler::cleanupAbsActuatorOutputs();
-            const char *absCleanJson = "{\"type\":\"actuator_cleanup\",\"module\":\"abs\",\"ok\":true,"
-                                       "\"reset_frame\":\"04 2F 05 40 00 00 00 00\",\"session_reset\":\"02 10 01 00 00 00 00 00\","
-                                       "\"message\":\"ABS Hydraulic Pump Motor (0x0540) returned to ECU (04 2F 05 40 00 00 00 00), Default Session (02 10 01) restored, and 02 3E 80 TesterPresent stopped.\"}";
-            MainWebServer::broadcastWsJson(absCleanJson);
-            server.send(200, "application/json", absCleanJson);
-            return;
-        }
-        EcmOutputs::exitPage("failsafe");
-        BcmOutputs::exitPage("failsafe");
-        AbsOutputs::exitPage("failsafe");
-        SpdoOutputs::exitPage("failsafe");
-        EcmSpecial::exitPage("failsafe");
-        BcmSpecial::exitPage("failsafe");
-        AbsSpecial::exitPage("failsafe");
-        SpdoSpecial::exitPage("failsafe");
-        RadSpecial::exitPage("failsafe");
-        LhcSpecial::exitPage("failsafe");
-        const char *ecmCleanJson ="{\"type\":\"actuator_cleanup\",\"module\":\"ecm\",\"ok\":true,\"session_reset\":\"02 10 01 00 00 00 00 00\","
-                                   "\"message\":\"All 7 actuator DIDs returned to ECU (0x00) and Default Session (02 10 01) restored.\"}";
-        MainWebServer::broadcastWsJson(ecmCleanJson);
-        server.send(200, "application/json", ecmCleanJson);
-    });
-
-    // ------------------------------------------------------------------------
-    // 8B. ECM output tests (database-driven engine, see ecm_outputs.cpp)
-    //     GET  /api/ecm/outputs               -> open the page (identifies the profile) + catalogue
-    //     POST /api/ecm/outputs/cmd           -> key=<id>&op=on|off|fire|stop|arm|set&value=<step>&neutral=1
-    //     POST /api/ecm/outputs/exit          -> return control of everything + default session
-    //     POST /api/ecm/outputs/profile       -> set=<n> (manual) or set=auto
-    // ------------------------------------------------------------------------
-    onApi("/api/ecm/outputs", HTTP_GET, []() {
-        char *responseBuffer = g_apiBufMed;
-        MainWebServer::setLiveStream0200(false);
-        char statusMessage[96];
-        EcmOutputs::enter(statusMessage, sizeof(statusMessage));
-        size_t len = EcmOutputs::catalogJson(responseBuffer, sizeof(g_apiBufMed));
-        if (len == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/ecm/outputs/cmd", HTTP_POST, []() {
-        String key = server.arg("key"), op = server.arg("op");
-        int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
-        bool neutral = server.hasArg("neutral") && server.arg("neutral") == "1";
-        char statusMessage[128];
-        bool succeeded = EcmOutputs::command(key.c_str(), op.c_str(), value, neutral, statusMessage, sizeof(statusMessage));
-        char out[220];
-        snprintf(out, sizeof(out), "{\"ok\":%s,\"msg\":\"%s\"}", succeeded ? "true" : "false", statusMessage);
-        server.send(200, "application/json", out);
-    });
-    onApi("/api/ecm/outputs/status", HTTP_GET, []() {
-        char *responseBuffer = g_apiBufSmall;
-        if (EcmOutputs::statusJson(responseBuffer, sizeof(g_apiBufSmall)) == 0) { server.send(500, "application/json", "{\"ok\":false}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/ecm/outputs/exit", HTTP_POST, []() {
-        if (server.hasArg("keep")) EcmOutputs::returnAll("manual return");
-        else EcmOutputs::exitPage("page closed");
-        server.send(200, "application/json", "{\"ok\":true}");
-    });
-    onApi("/api/ecm/outputs/profile", HTTP_POST, []() {
-        String set = server.arg("set");
-        bool succeeded = (set == "auto") ? EcmOutputs::setProfile(-1) : EcmOutputs::setProfile(set.toInt());
-        char *responseBuffer = g_apiBufMed;
-        if (!succeeded || EcmOutputs::catalogJson(responseBuffer, sizeof(g_apiBufMed)) == 0) { server.send(400, "application/json", "{\"ok\":false}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-
-    // ------------------------------------------------------------------------
-    // BCM output tests (database driven, see bcm_outputs.h)
-    //     GET  /api/bcm/outputs          -> open the page (identifies the profile from the Parts Number) + catalogue
-    //     POST /api/bcm/outputs/cmd      -> key=<id>&op=on|off|fire|stop
-    //     POST /api/bcm/outputs/exit     -> return control of everything + default session (keep=1: stay on the page)
-    //     POST /api/bcm/outputs/profile  -> set=<n> (manual) or set=auto
-    // ------------------------------------------------------------------------
-    onApi("/api/bcm/outputs", HTTP_GET, []() {
-        char *responseBuffer = g_apiBufMed;
-        MainWebServer::setLiveStream0200(false);
-        char statusMessage[96];
-        BcmOutputs::enter(statusMessage, sizeof(statusMessage));
-        if (BcmOutputs::catalogJson(responseBuffer, sizeof(g_apiBufMed)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/bcm/outputs/cmd", HTTP_POST, []() {
-        String key = server.arg("key"), op = server.arg("op");
-        char statusMessage[128];
-        bool succeeded = BcmOutputs::command(key.c_str(), op.c_str(), statusMessage, sizeof(statusMessage));
-        char out[220];
-        snprintf(out, sizeof(out), "{\"ok\":%s,\"msg\":\"%s\"}", succeeded ? "true" : "false", statusMessage);
-        server.send(200, "application/json", out);
-    });
-    onApi("/api/bcm/outputs/status", HTTP_GET, []() {
-        char *responseBuffer = g_apiBufSmall;
-        if (BcmOutputs::statusJson(responseBuffer, sizeof(g_apiBufSmall)) == 0) { server.send(500, "application/json", "{\"ok\":false}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/bcm/outputs/exit", HTTP_POST, []() {
-        if (server.hasArg("keep")) BcmOutputs::returnAll("manual return");
-        else BcmOutputs::exitPage("page closed");
-        server.send(200, "application/json", "{\"ok\":true}");
-    });
-    onApi("/api/bcm/outputs/profile", HTTP_POST, []() {
-        String set = server.arg("set");
-        bool succeeded = (set == "auto") ? BcmOutputs::setProfile(-1) : BcmOutputs::setProfile(set.toInt());
-        char *responseBuffer = g_apiBufMed;
-        if (!succeeded || BcmOutputs::catalogJson(responseBuffer, sizeof(g_apiBufMed)) == 0) { server.send(400, "application/json", "{\"ok\":false}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-
-    // ------------------------------------------------------------------------
-    // ABS output tests (database driven, see abs_outputs.h)
-    //     GET  /api/abs/outputs          -> open the page (identifies the profile from the Calibration ID) + catalogue
-    //     POST /api/abs/outputs/cmd      -> key=<id>&op=on|off|fire|stop
-    //     POST /api/abs/outputs/exit     -> return control of everything + default session (keep=1: stay on the page)
-    //     POST /api/abs/outputs/profile  -> set=<n> (manual) or set=auto
-    // ------------------------------------------------------------------------
-    onApi("/api/abs/outputs", HTTP_GET, []() {
-        char *responseBuffer = g_apiBufMed;
-        MainWebServer::setLiveStream0200(false);
-        char statusMessage[96];
-        AbsOutputs::enter(statusMessage, sizeof(statusMessage));
-        if (AbsOutputs::catalogJson(responseBuffer, sizeof(g_apiBufMed)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/abs/outputs/cmd", HTTP_POST, []() {
-        String key = server.arg("key"), op = server.arg("op");
-        char statusMessage[128];
-        const bool confirmSpeed = server.hasArg("confirm_speed") && server.arg("confirm_speed") == "1";
-        bool speedUnknown = false;
-        bool succeeded = AbsOutputs::command(key.c_str(), op.c_str(), statusMessage, sizeof(statusMessage), confirmSpeed, &speedUnknown);
-        char out[240];
-        snprintf(out, sizeof(out), "{\"ok\":%s,\"speed_unknown\":%s,\"msg\":\"%s\"}", succeeded ? "true" : "false",
-                 speedUnknown ? "true" : "false", statusMessage);
-        server.send(200, "application/json", out);
-    });
-    onApi("/api/abs/outputs/status", HTTP_GET, []() {
-        char *responseBuffer = g_apiBufSmall;
-        if (AbsOutputs::statusJson(responseBuffer, sizeof(g_apiBufSmall)) == 0) { server.send(500, "application/json", "{\"ok\":false}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/abs/outputs/exit", HTTP_POST, []() {
-        if (server.hasArg("keep")) AbsOutputs::returnAll("manual return");
-        else AbsOutputs::exitPage("page closed");
-        server.send(200, "application/json", "{\"ok\":true}");
-    });
-    onApi("/api/abs/outputs/profile", HTTP_POST, []() {
-        String set = server.arg("set");
-        bool succeeded = (set == "auto") ? AbsOutputs::setProfile(-1) : AbsOutputs::setProfile(set.toInt());
-        char *responseBuffer = g_apiBufMed;
-        if (!succeeded || AbsOutputs::catalogJson(responseBuffer, sizeof(g_apiBufMed)) == 0) { server.send(400, "application/json", "{\"ok\":false}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-
-    // ------------------------------------------------------------------------
-    // SPDO output tests (database driven, see spdo_outputs.h)
-    //     GET  /api/spdo/outputs          -> open the page (identifies the profile from the Parts Number) + catalogue
-    //     POST /api/spdo/outputs/cmd      -> key=<id>&op=on|off|stop|set&value=<step>
-    //     POST /api/spdo/outputs/exit     -> return control of everything + default session (keep=1: stay on the page)
-    //     POST /api/spdo/outputs/profile  -> set=<n> (manual) or set=auto
-    // ------------------------------------------------------------------------
-    onApi("/api/spdo/outputs", HTTP_GET, []() {
-        char *responseBuffer = g_apiBufMed;
-        MainWebServer::setLiveStream0200(false);
-        char statusMessage[96];
-        SpdoOutputs::enter(statusMessage, sizeof(statusMessage));
-        if (SpdoOutputs::catalogJson(responseBuffer, sizeof(g_apiBufMed)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/spdo/outputs/cmd", HTTP_POST, []() {
-        String key = server.arg("key"), op = server.arg("op");
-        int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
-        char statusMessage[128];
-        bool succeeded = SpdoOutputs::command(key.c_str(), op.c_str(), value, statusMessage, sizeof(statusMessage));
-        char out[220];
-        snprintf(out, sizeof(out), "{\"ok\":%s,\"msg\":\"%s\"}", succeeded ? "true" : "false", statusMessage);
-        server.send(200, "application/json", out);
-    });
-    onApi("/api/spdo/outputs/status", HTTP_GET, []() {
-        char *responseBuffer = g_apiBufSmall;
-        if (SpdoOutputs::statusJson(responseBuffer, sizeof(g_apiBufSmall)) == 0) { server.send(500, "application/json", "{\"ok\":false}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/spdo/outputs/exit", HTTP_POST, []() {
-        if (server.hasArg("keep")) SpdoOutputs::returnAll("manual return");
-        else SpdoOutputs::exitPage("page closed");
-        server.send(200, "application/json", "{\"ok\":true}");
-    });
-    onApi("/api/spdo/outputs/profile", HTTP_POST, []() {
-        String set = server.arg("set");
-        bool succeeded = (set == "auto") ? SpdoOutputs::setProfile(-1) : SpdoOutputs::setProfile(set.toInt());
-        char *responseBuffer = g_apiBufMed;
-        if (!succeeded || SpdoOutputs::catalogJson(responseBuffer, sizeof(g_apiBufMed)) == 0) { server.send(400, "application/json", "{\"ok\":false}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-
-    // ------------------------------------------------------------------------
-    // ECM special functions (database driven, see ecm_special.h)
-    //     GET  /api/ecm/special               -> open the page (identifies the profile) + function list
-    //     POST /api/ecm/special/read          -> key=<id>                      current value / state
-    //     POST /api/ecm/special/run           -> key=<id>&value=<n>            execute (0/1, rpm, raw value, confirm=1 for pairing)
-    //     POST /api/ecm/special/restore       -> key=<id>                      write back the original configuration block
-    //     GET  /api/ecm/special/status        -> session / progress
-    //     POST /api/ecm/special/exit          -> default session
-    //     POST /api/ecm/special/profile       -> set=<n> | auto
-    // ------------------------------------------------------------------------
-    onApi("/api/ecm/special", HTTP_GET, []() {
-        char *responseBuffer = g_apiBufBig;
-        MainWebServer::setLiveStream0200(false);
-        char statusMessage[96];
-        EcmSpecial::enter(statusMessage, sizeof(statusMessage));
-        if (EcmSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/ecm/special/read", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        EcmSpecial::read(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/ecm/special/run", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
-        if (server.hasArg("confirm") && server.arg("confirm") == "1" && !server.hasArg("value")) value = 1;
-        EcmSpecial::run(server.arg("key").c_str(), value, responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/ecm/special/restore", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        EcmSpecial::restore(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/ecm/special/status", HTTP_GET, []() {
-        char *responseBuffer = g_apiBufSmall;
-        if (EcmSpecial::statusJson(responseBuffer, sizeof(g_apiBufSmall)) == 0) { server.send(500, "application/json", "{\"ok\":false}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/ecm/special/exit", HTTP_POST, []() {
-        EcmSpecial::exitPage("page closed");
-        server.send(200, "application/json", "{\"ok\":true}");
-    });
-    onApi("/api/ecm/special/profile", HTTP_POST, []() {
-        String set = server.arg("set");
-        bool succeeded = (set == "auto") ? EcmSpecial::setProfile(-1) : EcmSpecial::setProfile(set.toInt());
-        char *responseBuffer = g_apiBufBig;
-        if (!succeeded || EcmSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(400, "application/json", "{\"ok\":false}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    // Standalone actions (always offered, not calibration-scoped) - the former ecm_tps_reset / ecm_relearn /
-    // vin_write_ecm guided procedures, now plain one-shot actions like every other ECM special function.
-    onApi("/api/ecm/special/tps_reset", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        EcmSpecial::runTpsReset(responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/ecm/special/relearn", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        EcmSpecial::runClearAdaptations(responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/ecm/special/vin/read", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        EcmSpecial::readVin(responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/ecm/special/vin/write", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        EcmSpecial::writeVin(server.arg("vin").c_str(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-
-    // ------------------------------------------------------------------------
-    // BCM special functions (configuration options, see bcm_special.h)
-    //     GET  /api/bcm/special          -> open the page + function list
-    //     POST /api/bcm/special/read     -> key=<id>
-    //     POST /api/bcm/special/run      -> key=<id>&value=<option index>[&confirm=1]
-    //     POST /api/bcm/special/restore  -> key=<id>
-    //     POST /api/bcm/special/exit     -> default session
-    // ------------------------------------------------------------------------
-    onApi("/api/bcm/special", HTTP_GET, []() {
-        char *responseBuffer = g_apiBufBig;
-        MainWebServer::setLiveStream0200(false);
-        char statusMessage[96];
-        BcmSpecial::enter(statusMessage, sizeof(statusMessage));
-        if (BcmSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/bcm/special/read", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        BcmSpecial::read(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/bcm/special/run", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
-        BcmSpecial::run(server.arg("key").c_str(), value, server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/bcm/special/restore", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        BcmSpecial::restore(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/bcm/special/boost", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        BcmSpecial::readBoost(responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/bcm/special/boost/apply", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        BcmSpecial::writeBoost(server.arg("value").c_str(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/bcm/special/boost/restore", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        BcmSpecial::restoreBoost(responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/bcm/special/tpms11", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        BcmSpecial::tpmsConfigRead(responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/bcm/special/tpms12/read", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        BcmSpecial::tpmsSensorRead(responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/bcm/special/tpms12/write", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        BcmSpecial::tpmsSensorWrite(server.arg("front").c_str(), server.arg("rear").c_str(), server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-
-    // No /api/bcm/special/vin/{read,write} - the BCM has no VIN DID (removed 2026-10-31, see bcm_special.cpp).
-
-    onApi("/api/bcm/special/exit", HTTP_POST, []() {
-        BcmSpecial::exitPage("page closed");
-        server.send(200, "application/json", "{\"ok\":true}");
-    });
-
-    // ------------------------------------------------------------------------
-    // ABS special functions (see abs_special.h). The catalog lists the FRONT and REAR bleed procedures as
-    // type-9 guided procedures; they run through the shared /api/proc/* engine (proc ids abs_bleed_front /
-    // abs_bleed_rear), so /api/abs/special/run has no native functions left.
-    //     GET  /api/abs/special          -> open the page + function list (FRONT bleed, REAR bleed)
-    //     POST /api/abs/special/exit     -> default session
-    // ------------------------------------------------------------------------
-    onApi("/api/abs/special", HTTP_GET, []() {
-        char *responseBuffer = g_apiBufMed;
-        MainWebServer::setLiveStream0200(false);
-        char statusMessage[160];
-        AbsSpecial::enter(statusMessage, sizeof(statusMessage));
-        if (AbsSpecial::catalogJson(responseBuffer, sizeof(g_apiBufMed)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/abs/special/run", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
-        AbsSpecial::run(server.arg("key").c_str(), value, server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/abs/special/exit", HTTP_POST, []() {
-        AbsSpecial::exitPage("page closed");
-        server.send(200, "application/json", "{\"ok\":true}");
-    });
-    onApi("/api/abs/special/vin/read", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        AbsSpecial::readVin(responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/abs/special/vin/write", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        AbsSpecial::writeVin(server.arg("vin").c_str(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-
-    // LHC special functions (LhcSpecial, src/modules/lhc/lhc_special.h/.cpp - same per-module shape as
-    // ECM/ABS/BCM/SPDO/RAD). The only function here is the Cruise / Push-to-Talk grip side - exposed as a
-    // single config option with two values (read / apply / restore), writing DID F1E8 on
-    // BOTH hand controls (LHC 0x7E3 + RHC 0x7E5). option 0 = cruise LEFT/PTT RIGHT, option 1 = cruise RIGHT.
-    onApi("/api/lhc/special", HTTP_GET, []() {
-        MainWebServer::setLiveStream0200(false);
-        char *responseBuffer = g_apiBufBig;
-        LhcSpecial::enter(nullptr, 0);
-        if (LhcSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/lhc/special/read", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        LhcSpecial::read(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/lhc/special/run", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
-        LhcSpecial::run(server.arg("key").c_str(), value, server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/lhc/special/restore", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        LhcSpecial::restore(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/lhc/special/exit", HTTP_POST, []() {
-        LhcSpecial::exitPage("page closed");
-        server.send(200, "application/json", "{\"ok\":true}");
-    });
-
-    // ------------------------------------------------------------------------
-    // SPDO special functions (configuration options, see spdo_special.h)
-    //     GET  /api/spdo/special          -> open the page + function list
-    //     POST /api/spdo/special/read     -> key=<id>
-    //     POST /api/spdo/special/run      -> key=<id>&value=<option index>[&confirm=1]
-    //     POST /api/spdo/special/restore  -> key=<id>
-    //     POST /api/spdo/special/exit     -> default session
-    //     POST /api/spdo/special/profile  -> set=<n> (manual) or set=auto
-    // ------------------------------------------------------------------------
-    onApi("/api/spdo/special", HTTP_GET, []() {
-        char *responseBuffer = g_apiBufBig;
-        MainWebServer::setLiveStream0200(false);
-        char statusMessage[96];
-        SpdoSpecial::enter(statusMessage, sizeof(statusMessage));
-        if (SpdoSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/spdo/special/read", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        SpdoSpecial::read(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/spdo/special/run", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
-        SpdoSpecial::run(server.arg("key").c_str(), value, server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/spdo/special/restore", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        SpdoSpecial::restore(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/spdo/special/exit", HTTP_POST, []() {
-        SpdoSpecial::exitPage("page closed");
-        server.send(200, "application/json", "{\"ok\":true}");
-    });
-    onApi("/api/spdo/special/profile", HTTP_POST, []() {
-        String set = server.arg("set");
-        bool succeeded = (set == "auto") ? SpdoSpecial::setProfile(-1) : SpdoSpecial::setProfile(set.toInt());
-        char *responseBuffer = g_apiBufBig;
-        if (!succeeded || SpdoSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(400, "application/json", "{\"ok\":false}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/spdo/special/vin/read", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        SpdoSpecial::readVin(responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/spdo/special/vin/write", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        SpdoSpecial::writeVin(server.arg("vin").c_str(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/spdo/special/idblocks", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        SpdoSpecial::readIdBlocks(responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/spdo/special/idblocks/write", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        SpdoSpecial::writeIdBlocks(server.arg("blk157").c_str(), server.arg("blk158").c_str(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-
-    // ------------------------------------------------------------------------
-    // RAD special functions (radio configuration options, see rad_special.h)
-    //     GET  /api/rad/special          -> open the page + function list
-    //     POST /api/rad/special/read     -> key=<id>
-    //     POST /api/rad/special/run      -> key=<id>&value=<option index>[&confirm=1]
-    //     POST /api/rad/special/restore  -> key=<id>
-    //     POST /api/rad/special/exit     -> default session
-    //     POST /api/rad/special/profile  -> set=<n> (manual) or set=auto
-    // ------------------------------------------------------------------------
-    onApi("/api/rad/special", HTTP_GET, []() {
-        char *responseBuffer = g_apiBufBig;
-        MainWebServer::setLiveStream0200(false);
-        char statusMessage[96];
-        RadSpecial::enter(statusMessage, sizeof(statusMessage));
-        if (RadSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(500, "application/json", "{\"ok\":false,\"error\":\"catalog too large\"}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/rad/special/read", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        RadSpecial::read(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/rad/special/run", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        int value = server.hasArg("value") ? server.arg("value").toInt() : 0;
-        RadSpecial::run(server.arg("key").c_str(), value, server.arg("confirm") == "1", responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/rad/special/restore", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        RadSpecial::restore(server.arg("key").c_str(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/rad/special/exit", HTTP_POST, []() {
-        RadSpecial::exitPage("page closed");
-        server.send(200, "application/json", "{\"ok\":true}");
-    });
-    onApi("/api/rad/special/profile", HTTP_POST, []() {
-        String set = server.arg("set");
-        bool succeeded = (set == "auto") ? RadSpecial::setProfile(-1) : RadSpecial::setProfile(set.toInt());
-        char *responseBuffer = g_apiBufBig;
-        if (!succeeded || RadSpecial::catalogJson(responseBuffer, sizeof(g_apiBufBig)) == 0) { server.send(400, "application/json", "{\"ok\":false}"); return; }
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/rad/special/vin/read", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        RadSpecial::readVin(responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-    onApi("/api/rad/special/vin/write", HTTP_POST, []() {
-        char *responseBuffer = g_apiBufSmall;
-        RadSpecial::writeVin(server.arg("vin").c_str(), responseBuffer, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", responseBuffer);
-    });
-
-    // ------------------------------------------------------------------------
-    // UI flags.
-    //     GET  /api/flags                        -> { canlog_enabled, devtest_enabled }
-    // ------------------------------------------------------------------------
-    onApi("/api/flags", HTTP_GET, []() {
-        char buf[128];
-        snprintf(buf, sizeof(buf), "{\"canlog_enabled\":%s,\"devtest_enabled\":%s}",
-                 settings.canlog_enabled ? "true" : "false", settings.devtest_enabled ? "true" : "false");
-        server.send(200, "application/json", buf);
-    });
-    // DTC reference lookup: GET /api/dtc/lookup?code=P0107 -> { code, desc } from the 1,685-code DTC database.
-    onApi("/api/dtc/lookup", HTTP_GET, []() {
-        String code = server.arg("code");
-        code.trim(); code.toUpperCase();
-        const char *desc = lookupHDDtcDescription(code.c_str());
-        char esc[160]; size_t q = 0;
-        for (const char *p = desc; *p && q < sizeof(esc) - 2; p++) { if (*p == '"' || *p == '\\') esc[q++] = '\\'; esc[q++] = *p; }
-        esc[q] = 0;
-        char buf[256];
-        snprintf(buf, sizeof(buf), "{\"ok\":true,\"code\":\"%s\",\"desc\":\"%s\"}", code.c_str(), esc);
-        server.send(200, "application/json", buf);
-    });
-    // Vehicle info (read-only): odometer in km + miles (from the SPDO 0x0200 live block) and VIN (from the ECM).
-    // GET /api/vehicle/info -> { ok, km, mi, vin }. No writes - odometer adjustment is intentionally not offered.
-    onApi("/api/vehicle/info", HTTP_GET, []() {
-        float km = -1.0f;
-        GenInputs0200 gi;
-        if (UdsHandler::readGenInputs0200Synchronous(HD_ECU_SPEEDO, gi, 700) && gi.valid)
-            for (uint8_t i = 0; i < gi.count; i++)
-                if (strcmp(GEN_KEYS[gi.key[i]], "odometer_km") == 0) { km = gi.value[i]; break; }
-        char vinbuf[256]; vinbuf[0] = 0;
-        EcuInfo::vinJson(HD_ECU_ECM, vinbuf, sizeof(vinbuf));
-        char vin[24] = "";
-        const char *p = strstr(vinbuf, "\"vin\":\"");
-        if (p) { p += 7; uint8_t j = 0; while (*p && *p != '"' && j < sizeof(vin) - 1) vin[j++] = *p++; vin[j] = 0; }
-        char buf[256]; int w = snprintf(buf, sizeof(buf), "{\"ok\":true,");
-        if (km >= 0) w += snprintf(buf + w, sizeof(buf) - w, "\"km\":%.1f,\"mi\":%.1f,", (double)km, (double)(km * 0.621371f));
-        else         w += snprintf(buf + w, sizeof(buf) - w, "\"km\":null,\"mi\":null,");
-        snprintf(buf + w, sizeof(buf) - w, "\"vin\":\"%s\"}", vin);
-        server.send(200, "application/json", buf);
-    });
-    // Read-only current FOB assignment from the BCM (0x7E2): keyless/FOB status (22 0203) and the stored
-    // serial for each slot (2E 0178 <slot> selects the slot, 22 0170 reads its 12-byte "Serial Number Block
-    // 1-6"). No Security Access and no programming - the slot-select is an unsecured write done before
-    // unlocking. GET /api/bcm/fob_status -> { ok, status, fob1, fob2 } (hex).
-    onApi("/api/bcm/fob_status", HTTP_GET, []() {
-        UdsRawResult r;
-        char status[48] = "", s0[40] = "", s1[40] = "";
-        bool unlocked = false, conf0 = false, conf1 = false;
-        uint8_t ses[2] = {0x10, 0x03}; UdsHandler::rawTransaction(HD_ECU_BCM, ses, 2, r, 400);
-        uint8_t idq[3] = {0x22, 0xF1, 0xEA}; UdsHandler::rawTransaction(HD_ECU_BCM, idq, 3, r, 400);
-        // The FOB serials read only AFTER a BCM unlock.
-        // Retry the unlock for the flaky WiFi bridge; a 0x0000 seed needs no key (handled in bcmUnlockRetry).
-        unlocked = bcmUnlockRetry(3);
-        uint8_t q203[3] = {0x22, 0x02, 0x03}; if (UdsHandler::rawTransaction(HD_ECU_BCM, q203, 3, r, 600)) bcmPayloadHex(r, status, sizeof(status));
-        bcmReadDidConfirmed(0x01, 0x70, s0, sizeof(s0), &conf0);   // FOB 1 (read 2-3x, confirm)
-        bcmReadDidConfirmed(0x01, 0x73, s1, sizeof(s1), &conf1);   // FOB 2 (read 2-3x, confirm)
-        uint8_t def[2] = {0x10, 0x01}; UdsHandler::rawTransaction(HD_ECU_BCM, def, 2, r, 300);
-        char buf[260];
-        snprintf(buf, sizeof(buf), "{\"ok\":true,\"unlocked\":%s,\"status\":\"%s\",\"fob1\":\"%s\",\"fob2\":\"%s\",\"conf1\":%s,\"conf2\":%s}",
-                 unlocked ? "true" : "false", status, s0, s1, conf0 ? "true" : "false", conf1 ? "true" : "false");
-        server.send(200, "application/json", buf);
-    });
-    // Assign one key FOB slot per call. POST /api/bcm/fob_write?s1=<hex>  (FOB 1, DID 0170) and/or
-    // &s2=<hex> (FOB 2, DID 0173) - serials with no separators. Each slot given runs its OWN complete,
-    // independent pass (own identification reads, own unlock, own write+activate block, own read-back) -
-    // run as two full passes, one after the other, each with its own operator hand-off (confirm, place THIS
-    // fob near the bike).
-    // The web UI calls this once per FOB (fob1Assign() for a single FOB; fob2Assign() calls it twice, FOB 1
-    // then FOB 2, each after its own confirm+place-FOB popups) so the operator sees the same step-by-step
-    // flow for either card. Giving only s1 or only s2 writes just that slot - if a later pass fails, an
-    // earlier one that already completed stays programmed.
-    //   22 F1EF/F190/F1EA/F193            identification + security-code reads (compatibility check)
-    //   27 01 / 27 02                      SecurityAccess unlock (BCM algorithm)
-    //   2E 0178 00  -> 22 0178           clear FOB-programming flag, read back
-    //   2E 0170/73 <12-byte serial>       write the slot's serial (FOB 1 = DID 0170, FOB 2 = DID 0173)
-    //   22 0200                           status
-    //   2F 31 01 01                       routine start
-    //   2E 0178 01  -> 22 0178           set flag, read back
-    //   2F 31 01 08 (FOB1) / 10 (FOB2)    ACTIVATE this FOB slot (the activation bits are cumulative)
-    //   22 0203                           status
-    //   2E 0178 00  -> 22 0178           finalize (clear the flag again)
-    onApi("/api/bcm/fob_write", HTTP_POST, []() {
-        String a1 = server.arg("s1"), a2 = server.arg("s2");
-        uint8_t b1[12], b2[12];
-        uint8_t n1 = a1.length() ? bcmHexToBytes(a1.c_str(), b1, sizeof(b1)) : 0;
-        uint8_t n2 = a2.length() ? bcmHexToBytes(a2.c_str(), b2, sizeof(b2)) : 0;
-        char buf[260];
-        if ((a1.length() && !n1) || (a2.length() && !n2) || (!a1.length() && !a2.length())) {
-            snprintf(buf, sizeof(buf), "{\"ok\":false,\"msg\":\"serial must be an even number of hex digits (up to 12 bytes)\"}");
-            server.send(200, "application/json", buf); return;
-        }
-        UdsRawResult r;
-        uint8_t ses[2] = {0x10, 0x03}; UdsHandler::rawTransaction(HD_ECU_BCM, ses, 2, r, 400);
-        // Identification + security-code reads used for the FOB-model/market compatibility
-        // check (step 9 of the procedure). Informational: a short/failed reply here does not block the
-        // assignment (this firmware has no FOB-family database to check them against), matching how "Read ECU
-        // information" treats any one slow/missing identifier.
-        uint8_t qF1EF[3] = {0x22, 0xF1, 0xEF}; UdsHandler::rawTransaction(HD_ECU_ECM, qF1EF, 3, r, 400);   // ECM id
-        uint8_t qF190[3] = {0x22, 0xF1, 0x90}; UdsHandler::rawTransaction(HD_ECU_BCM, qF190, 3, r, 400);   // VIN
-        uint8_t qF1EA[3] = {0x22, 0xF1, 0xEA}; UdsHandler::rawTransaction(HD_ECU_BCM, qF1EA, 3, r, 400);   // BCM id
-        uint8_t qF193[3] = {0x22, 0xF1, 0x93}; UdsHandler::rawTransaction(HD_ECU_BCM, qF193, 3, r, 400);   // security code
-        if (!bcmUnlockRetry(3)) {
-            uint8_t def[2] = {0x10, 0x01}; UdsHandler::rawTransaction(HD_ECU_BCM, def, 2, r, 300);
-            snprintf(buf, sizeof(buf), "{\"ok\":false,\"msg\":\"BCM unlock failed - check the link and retry\"}");
-            server.send(200, "application/json", buf); return;
-        }
-        bool w1 = false, w2 = false;
-        // failMsg1/2 record WHICH step of the pass actually failed, so the response message can point at the
-        // real cause instead of one generic line.
-        char failMsg1[96] = "", failMsg2[96] = "";
-        // One FOB-slot pass: clear/read-back flag, write serial, status, routine start, set/read-back flag,
-        // activate THIS slot (activateBit), status, finalize flag. didHi/didLo select DID 0170 (FOB 1) or
-        // DID 0173 (FOB 2); activateBit is 0x08 for FOB 1, 0x10 for FOB 2 (cumulative).
-        // IMPORTANT: a pass is only reported as successful if BOTH the serial write AND the ACTIVATE routine
-        // (2F 31 01 nn) get a POSITIVE reply - earlier builds returned success as soon as the serial write
-        // (2E 0170/0173) was accepted, ignoring the activate step's own result entirely. That let an
-        // assignment report "assigned" even when the FOB was never actually near the antenna, because writing
-        // the serial into NVRAM and activating the FOB's RF pairing are two separate UDS exchanges - the BCM
-        // happily stores the serial bytes regardless of the FOB being present, but the ACTIVATE routine
-        // (which is what actually performs/confirms the RF handshake - the FOB must stay within antenna
-        // range through the activation step) can - and on real hardware did - come back negative
-        // (NRC, most likely 0x22 "conditions not correct") when the FOB wasn't in range. That NRC is now
-        // captured and is exactly what decides the real pass/fail result below.
-        auto fobPass = [&](uint8_t didHi, uint8_t didLo, const uint8_t *serial, uint8_t serialLen, uint8_t activateBit,
-                            char *failMsg, size_t failMsgLen) -> bool {
-            uint8_t clrFlag[4] = {0x2E, 0x01, 0x78, 0x00}; UdsHandler::rawTransaction(HD_ECU_BCM, clrFlag, 4, r, 500);
-            uint8_t rbFlag[3]  = {0x22, 0x01, 0x78}; UdsHandler::rawTransaction(HD_ECU_BCM, rbFlag, 3, r, 400);
-            uint8_t cmd[3 + 12] = {0x2E, didHi, didLo}; memcpy(cmd + 3, serial, serialLen);
-            UdsHandler::rawTransaction(HD_ECU_BCM, cmd, (uint8_t)(3 + serialLen), r, 700);
-            bool wroteSerial = r.got_reply && r.positive;
-            if (!wroteSerial) {
-                if (r.got_reply) snprintf(failMsg, failMsgLen, "serial write rejected (NRC 0x%02X) - check the entered serial (24 hex digits)", r.nrc);
-                else             snprintf(failMsg, failMsgLen, "serial write: no response from the BCM");
-            }
-            uint8_t status0200[3] = {0x22, 0x02, 0x00}; UdsHandler::rawTransaction(HD_ECU_BCM, status0200, 3, r, 400);
-            uint8_t routineStart[4] = {0x2F, 0x31, 0x01, 0x01}; UdsHandler::rawTransaction(HD_ECU_BCM, routineStart, 4, r, 600);
-            uint8_t setFlag[4] = {0x2E, 0x01, 0x78, 0x01}; UdsHandler::rawTransaction(HD_ECU_BCM, setFlag, 4, r, 500);
-            UdsHandler::rawTransaction(HD_ECU_BCM, rbFlag, 3, r, 400);
-            uint8_t activate[4] = {0x2F, 0x31, 0x01, activateBit};
-            UdsHandler::rawTransaction(HD_ECU_BCM, activate, 4, r, 600);
-            bool activateOk = r.got_reply && r.positive;
-            if (wroteSerial && !activateOk) {
-                if (r.got_reply) snprintf(failMsg, failMsgLen, "FOB activation rejected (NRC 0x%02X) - hold the FOB close to the motorcycle, within antenna range, through activation, and check its battery", r.nrc);
-                else             snprintf(failMsg, failMsgLen, "FOB activation: no response from the BCM - hold the FOB close to the motorcycle, within antenna range, through activation");
-                Serial.printf("[FOB] activate (2F 31 01 %02X) rejected/no reply, NRC 0x%02X\n", activateBit, r.nrc);
-            }
-            uint8_t status0203[3] = {0x22, 0x02, 0x03}; UdsHandler::rawTransaction(HD_ECU_BCM, status0203, 3, r, 400);
-            UdsHandler::rawTransaction(HD_ECU_BCM, clrFlag, 4, r, 500);                 // finalize: clear the flag again
-            UdsHandler::rawTransaction(HD_ECU_BCM, rbFlag, 3, r, 400);
-            return wroteSerial && activateOk;
-        };
-        if (n1) w1 = fobPass(0x01, 0x70, b1, n1, 0x08, failMsg1, sizeof(failMsg1));     // FOB 1 pass (DID 0170, activate bit 08)
-        if (n2) w2 = fobPass(0x01, 0x73, b2, n2, 0x10, failMsg2, sizeof(failMsg2));     // FOB 2 pass (DID 0173, activate bit 10)
-        char s0[40] = "", s1[40] = ""; bool c0 = false, c1 = false;
-        bcmReadDidConfirmed(0x01, 0x70, s0, sizeof(s0), &c0);                       // read back FOB 1
-        bcmReadDidConfirmed(0x01, 0x73, s1, sizeof(s1), &c1);                       // read back FOB 2
-        uint8_t def[2] = {0x10, 0x01}; UdsHandler::rawTransaction(HD_ECU_BCM, def, 2, r, 300);
-        bool ok = (!n1 || w1) && (!n2 || w2);
-        char msg[160];
-        if (ok) {
-            snprintf(msg, sizeof(msg), "New Key FOB was assigned");
-        } else if (n1 && !w1 && failMsg1[0]) {
-            snprintf(msg, sizeof(msg), "Programming FOB failed - %s", failMsg1);
-        } else if (n2 && !w2 && failMsg2[0]) {
-            snprintf(msg, sizeof(msg), "Programming FOB failed - %s", failMsg2);
-        } else {
-            snprintf(msg, sizeof(msg), "Programming FOB failed - check the read-back value, FOB range, and that it is close to the motorcycle");
-        }
-        char msgEsc[160]; jsonEscapeInto(msgEsc, sizeof(msgEsc), msg);
-        snprintf(buf, sizeof(buf),
-                 "{\"ok\":%s,\"fob1\":\"%s\",\"fob2\":\"%s\",\"conf1\":%s,\"conf2\":%s,\"msg\":\"%s\"}",
-                 ok ? "true" : "false", s0, s1, c0 ? "true" : "false", c1 ? "true" : "false", msgEsc);
-        server.send(200, "application/json", buf);
-    });
-    // Read the current 5-digit anti-theft PIN from the BCM (0x7E2, DID 0141). Unlocks only if the module
-    // asks for it (a 0x0000 seed means no unlock - the key is NOT sent). GET /api/bcm/pin_read -> { ok, pin }.
-    onApi("/api/bcm/pin_read", HTTP_GET, []() {
-        UdsRawResult r; char pin[16] = ""; bool unlocked = false, conf = false;
-        uint8_t ses[2] = {0x10, 0x03}; UdsHandler::rawTransaction(HD_ECU_BCM, ses, 2, r, 400);
-        uint8_t idq[3] = {0x22, 0xF1, 0xEA}; UdsHandler::rawTransaction(HD_ECU_BCM, idq, 3, r, 400);
-        unlocked = bcmUnlockRetry(3);                  // retry the unlock for the flaky bridge (0x0000 seed = no key)
-        // DID 0141 payload = 5 PIN digit-bytes. Read it the reliable way (up to 6 tries, accept on 2 agreeing)
-        // and decode from the confirmed hex string, so a single dropped frame no longer shows a read error.
-        char hex[40] = "";
-        bcmReadDidConfirmed(0x01, 0x41, hex, sizeof(hex), &conf);
-        size_t q = 0;
-        for (size_t i = 0; hex[i] && hex[i + 1] && q + 1 < sizeof(pin) && q < 5; i += 2) {
-            auto nib = [](char c) -> int { return (c >= '0' && c <= '9') ? c - '0' : (c >= 'A' && c <= 'F') ? c - 'A' + 10 : (c >= 'a' && c <= 'f') ? c - 'a' + 10 : -1; };
-            int hi = nib(hex[i]), lo = nib(hex[i + 1]);
-            uint8_t b = (uint8_t)((hi < 0 ? 0 : hi) << 4 | (lo < 0 ? 0 : lo));
-            pin[q++] = (b <= 9) ? (char)('0' + b) : ((b >= 0x20 && b < 0x7F) ? (char)b : '?');
-        }
-        pin[q] = 0;
-        uint8_t def[2] = {0x10, 0x01}; UdsHandler::rawTransaction(HD_ECU_BCM, def, 2, r, 300);
-        char buf[96];
-        snprintf(buf, sizeof(buf), "{\"ok\":true,\"unlocked\":%s,\"conf\":%s,\"pin\":\"%s\"}",
-                 unlocked ? "true" : "false", conf ? "true" : "false", pin);
-        server.send(200, "application/json", buf);
-    });
-    // Generic guided-procedure engine (shared by every module's interactive special functions).
-    //   POST /api/proc/start?id=<procId>                 -> open + advance to the first prompt
-    //   POST /api/proc/step?answer=<0|1>&input=<hex/str> -> advance one operator step
-    //   POST /api/proc/abort                             -> stop + return the module to default session
-    onApi("/api/proc/start", HTTP_POST, []() {
-        char *buf = g_apiBufSmall;
-        MainWebServer::setLiveStream0200(false);
-        ProcRunner::start(ProcRunner::find(server.arg("id").c_str()), buf, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", buf);
-    });
-    onApi("/api/proc/step", HTTP_POST, []() {
-        char *buf = g_apiBufSmall;
-        int answer = server.hasArg("answer") ? server.arg("answer").toInt() : 1;
-        String input = server.arg("input");
-        ProcRunner::step(answer, input.length() ? input.c_str() : nullptr, buf, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", buf);
-    });
-    onApi("/api/proc/abort", HTTP_POST, []() {
-        char *buf = g_apiBufSmall;
-        ProcRunner::abort("operator stop", buf, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", buf);
-    });
-    // Live master-cylinder pressure for the pressure gate / on-screen readout (polled while a popup waits).
-    onApi("/api/proc/live", HTTP_GET, []() {
-        char *buf = g_apiBufSmall;
-        ProcRunner::liveJson(buf, sizeof(g_apiBufSmall));
-        server.send(200, "application/json", buf);
-    });
-    onApi("/api/settings/canlog", HTTP_POST, []() {
-        bool en = (server.arg("enabled") == "1" || server.arg("enabled") == "true");
-        settings.canlog_enabled = en;
-        Preferences prefs;
-        prefs.begin("hd_cfg", false);
-        prefs.putBool("canlog_en", en);
-        prefs.end();
-        char buf[64];
-        snprintf(buf, sizeof(buf), "{\"ok\":true,\"canlog_enabled\":%s}", en ? "true" : "false");
-        server.send(200, "application/json", buf);
-    });
-    // Developer test mode: shows "Continue (debug)" on guided-procedure brake-pressure gates (ABS bleed
-    // press/release/pumpwait) so the operator can skip the live pressure check. Off by default, persisted to
-    // NVS like every other UI flag here, so a factory NVS reset also clears it back to off.
-    onApi("/api/settings/devtest", HTTP_POST, []() {
-        bool en = (server.arg("enabled") == "1" || server.arg("enabled") == "true");
-        settings.devtest_enabled = en;
-        Preferences prefs;
-        prefs.begin("hd_cfg", false);
-        prefs.putBool("devtest_en", en);
-        prefs.end();
-        char buf[64];
-        snprintf(buf, sizeof(buf), "{\"ok\":true,\"devtest_enabled\":%s}", en ? "true" : "false");
-        server.send(200, "application/json", buf);
-    });
-    onApi("/api/uds/special", HTTP_POST, []() {
-        uint32_t target_id = settings.active_module_id != 0 ? settings.active_module_id : 0x7E0;
-        char json[380];
-        snprintf(
-            json,
-            sizeof(json),
-            "{\"ok\":true,\"operation\":\"Special Functions\",\"module_id\":\"0x%03X\",\"module_name\":\"%s\","
-            "\"status\":\"Placeholder\",\"message\":\"Special Functions interface ready. HD key fob pairing, ABS brake bleed, and calibration routines will be integrated in future release.\"}",
-            target_id,
-            lookupModuleName(target_id)
-        );
-        server.send(200, "application/json", json);
-    });
-
-    // ------------------------------------------------------------------------
-    // 9. Standard Custom UDS Execution & Direct Query
-    // ------------------------------------------------------------------------
-    onApi("/api/uds", HTTP_POST, []() {
-        // Numbers accept decimal or 0x-prefixed hex (strtoul base 0); all fields are range-checked.
-        auto argU = [](const char *name, unsigned long def) -> unsigned long {
-            if (!server.hasArg(name)) return def;
-            String v = server.arg(name);
-            v.trim();
-            if (v.length() == 0) return def;
-            char *end = nullptr;
-            unsigned long r = strtoul(v.c_str(), &end, 0);
-            return (end == v.c_str()) ? def : r;
-        };
-        unsigned long target_id = argU("target_id", settings.active_module_id != 0 ? settings.active_module_id : 0x7E0);
-        unsigned long sid       = argU("sid", 0x22);
-        unsigned long sub       = argU("sub", 0xF1);
-        unsigned long did_low   = argU("did_low", 0xEF);
-        String        raw       = server.hasArg("raw") ? server.arg("raw") : "";
-
-        if (live_stream_0200_enabled) {
-            server.send(409, "application/json", "{\"tx_ok\":false,\"error\":\"live DID 0200 stream active - stop it first\"}");
-            return;
-        }
-
-        if (target_id < HD_MIN_DIAG_ID || target_id > 0x7FF || sid > 0xFF || sub > 0xFF || did_low > 0xFF || raw.length() > 48) {
-            server.send(400, "application/json", "{\"tx_ok\":false,\"error\":\"invalid parameter\"}");
-            return;
-        }
-
-        bool tx_ok = UdsHandler::sendDiagnosticRequest((uint32_t)target_id, (uint8_t)sid, (uint8_t)sub, (uint8_t)did_low, raw.c_str());
-        server.send(200, "application/json", tx_ok ? "{\"tx_ok\":true}" : "{\"tx_ok\":false}");
-    });
-
-    onApi("/api/uds/result", HTTP_GET, []() {
-        static char s_asciiEsc[400];
-        static char s_decodedEsc[400];
-        static char s_resultJson[1100];
-        UdsPendingTransaction pendingTransaction = UdsHandler::getLatestResult();
-        char hexData[32] = {0};
-        if (pendingTransaction.completed) {
-            char *p = hexData;
-            for (uint8_t i = 0; i < pendingTransaction.rx_dlc && i < 8; i++) {
-                p += sprintf(p, i == 0 ? "%02X" : " %02X", pendingTransaction.rx_data[i]);
-            }
-        }
-        jsonEscapeInto(s_asciiEsc, sizeof(s_asciiEsc), pendingTransaction.ascii_payload);
-        jsonEscapeInto(s_decodedEsc, sizeof(s_decodedEsc), pendingTransaction.decoded);
-        snprintf(
-            s_resultJson,
-            sizeof(s_resultJson),
-            "{\"pending\":%s,\"completed\":%s,\"is_negative\":%s,\"rx_id\":\"0x%03X\",\"elapsed_ms\":%u,\"data\":\"%s\",\"ascii\":\"%s\",\"decoded\":\"%s\"}",
-            pendingTransaction.pending ? "true" : "false",
-            pendingTransaction.completed ? "true" : "false",
-            pendingTransaction.is_negative ? "true" : "false",
-            (unsigned)pendingTransaction.rx_id,
-            (unsigned)pendingTransaction.elapsed_ms,
-            hexData,
-            s_asciiEsc,
-            s_decodedEsc
-        );
-        server.send(200, "application/json", s_resultJson);
-    });
-
-    // ------------------------------------------------------------------------
-    // 10. Device Configuration, SafeBoot, Reboot & OTA
-    // ------------------------------------------------------------------------
-    onApi("/api/config", HTTP_GET, []() {
-        // Passwords are never sent back to the browser (write-only fields).
-        char nn[80], ws[80], as[80];
-        jsonEscapeInto(nn, sizeof(nn), settings.node_name);
-        jsonEscapeInto(ws, sizeof(ws), settings.wifi_ssid);
-        jsonEscapeInto(as, sizeof(as), settings.ap_ssid);
-        const char *canChipStr = (settings.can_chip_type == CAN_CHIP_TJA1043) ? "tja1043" : "plain";
-        char json[700];
-        snprintf(
-            json,
-            sizeof(json),
-            "{\"node_name\":\"%s\",\"wifi_mode\":\"%s\",\"wifi_ssid\":\"%s\",\"wifi_pass\":\"\","
-            "\"ap_ssid\":\"%s\",\"ap_pass\":\"\",\"ap_secured\":%s,\"can_bitrate\":%u,"
-            "\"active_module_id\":%u,\"mac_addr\":\"%s\","
-            "\"can_chip\":\"%s\",\"can_tx_pin\":%u,\"can_rx_pin\":%u,"
-            "\"tja_stb_pin\":%u,\"tja_en_pin\":%u,\"tja_err_pin\":%u,\"tja_led_pin\":%u}",
-            nn,
-            settings.wifi_ap_mode ? "AP" : "STA",
-            ws,
-            as,
-            strlen(settings.ap_pass) >= 8 ? "true" : "false",
-            (unsigned)settings.can_bitrate,
-            (unsigned)settings.active_module_id,
-            WiFi.macAddress().c_str(),
-            canChipStr,
-            (unsigned)settings.can_tx_pin,
-            (unsigned)settings.can_rx_pin,
-            (unsigned)settings.tja_stb_pin,
-            (unsigned)settings.tja_en_pin,
-            (unsigned)settings.tja_err_pin,
-            (unsigned)settings.tja_led_pin
-        );
-        server.send(200, "application/json", json);
-    });
-
-    onApi("/api/config", HTTP_POST, []() {
-        Serial.println("[WEB] POST /api/config -> Validating and updating NVS configuration...");
-        // ---- validate first, write only if everything is acceptable ----
-        if (server.hasArg("node_name") && (server.arg("node_name").length() < 1 || server.arg("node_name").length() > 47)) {   // settings.node_name holds 47 + NUL
-            server.send(400, "application/json", "{\"ok\":false,\"error\":\"node_name length 1..47\"}"); return;
-        }
-        if (server.hasArg("ap_ssid") && (server.arg("ap_ssid").length() < 1 || server.arg("ap_ssid").length() > 32)) {
-            server.send(400, "application/json", "{\"ok\":false,\"error\":\"ap_ssid length 1..32\"}"); return;
-        }
-        if (server.hasArg("ap_pass") && server.arg("ap_pass").length() != 0 &&
-            (server.arg("ap_pass").length() < 8 || server.arg("ap_pass").length() > 63)) {
-            server.send(400, "application/json", "{\"ok\":false,\"error\":\"ap_pass length 8..63 (or empty to use the device password)\"}"); return;
-        }
-        // Web UI admin password: optional, write-only. Empty/absent = leave unchanged.
-        const bool adminPassSubmitted = server.hasArg("admin_pass") && server.arg("admin_pass").length() != 0;
-        if (adminPassSubmitted &&
-            (server.arg("admin_pass").length() < DeviceSecrets::MIN_PASS_LEN || server.arg("admin_pass").length() > DeviceSecrets::MAX_PASS_LEN)) {
-            server.send(400, "application/json", "{\"ok\":false,\"error\":\"admin_pass length 8..63\"}"); return;
-        }
-        if (server.hasArg("wifi_ssid") && server.arg("wifi_ssid").length() > 32) {
-            server.send(400, "application/json", "{\"ok\":false,\"error\":\"wifi_ssid too long\"}"); return;
-        }
-        if (server.hasArg("wifi_pass") && server.arg("wifi_pass").length() > 63) {
-            server.send(400, "application/json", "{\"ok\":false,\"error\":\"wifi_pass too long\"}"); return;
-        }
-        uint32_t newBitrate = 0;
-        if (server.hasArg("can_bitrate")) {
-            newBitrate = (uint32_t)server.arg("can_bitrate").toInt();
-            if (newBitrate != 125000 && newBitrate != 250000 && newBitrate != 500000 && newBitrate != 1000000) {
-                server.send(400, "application/json", "{\"ok\":false,\"error\":\"can_bitrate must be 125000/250000/500000/1000000\"}"); return;
-            }
-        }
-
-        // ---- CAN transceiver chip type + GPIO pin assignment validation ----
-        int newCanChipType = -1;
-        if (server.hasArg("can_chip")) {
-            String cc = server.arg("can_chip");
-            if (cc == "tja1043" || cc == "0") newCanChipType = CAN_CHIP_TJA1043;
-            else if (cc == "plain" || cc == "1") newCanChipType = CAN_CHIP_PLAIN;
-            else {
-                server.send(400, "application/json", "{\"ok\":false,\"error\":\"can_chip must be 'tja1043' or 'plain'\"}"); return;
-            }
-        }
-
-        // Each entry: {form arg name, current value, parsed-new-value pointer}
-        struct PinField { const char *argName; uint8_t currentValue; };
-        // NOTE: the CAN-activity LED (GPIO 2) and status LED (GPIO 15) are hardwired in
-        // firmware and intentionally NOT part of this configurable set.
-        PinField pinFields[5] = {
-            { "can_tx_pin",  settings.can_tx_pin  },
-            { "can_rx_pin",  settings.can_rx_pin  },
-            { "tja_stb_pin", settings.tja_stb_pin },
-            { "tja_en_pin",  settings.tja_en_pin  },
-            { "tja_err_pin", settings.tja_err_pin },
-        };
-        uint8_t effectivePins[5];
-        bool    pinSubmitted[5];
-        for (int i = 0; i < 5; i++) {
-            if (server.hasArg(pinFields[i].argName)) {
-                long parsedPin = server.arg(pinFields[i].argName).toInt();
-                if (parsedPin < 0 || parsedPin > 39) {
-                    server.send(400, "application/json", "{\"ok\":false,\"error\":\"GPIO pin out of range (0-39)\"}"); return;
-                }
-                if (parsedPin >= 6 && parsedPin <= 11) {
-                    server.send(400, "application/json", "{\"ok\":false,\"error\":\"GPIO 6-11 are reserved for internal flash and cannot be used\"}"); return;
-                }
-                if (parsedPin == (long)SAFEBOOT_BUTTON_PIN || parsedPin == (long)STATUS_LED_PIN || parsedPin == (long)CAN_ACTIVITY_LED_PIN) {
-                    server.send(400, "application/json", "{\"ok\":false,\"error\":\"GPIO pin collides with a fixed system pin (Safe Boot button, status LED or CAN activity LED)\"}"); return;
-                }
-                effectivePins[i] = (uint8_t)parsedPin;
-                pinSubmitted[i]  = true;
-            } else {
-                effectivePins[i] = pinFields[i].currentValue;
-                pinSubmitted[i]  = false;
-            }
-        }
-        // Reject duplicate GPIO assignments among the resulting (submitted + unchanged) CAN pin set
-        for (int i = 0; i < 5; i++) {
-            for (int j = i + 1; j < 5; j++) {
-                if (effectivePins[i] == effectivePins[j]) {
-                    server.send(400, "application/json", "{\"ok\":false,\"error\":\"Duplicate GPIO pin assigned to more than one CAN interface signal\"}"); return;
-                }
-            }
-        }
-
-        Preferences prefs;
-        prefs.begin("hd_cfg", false);
-        if (server.hasArg("node_name")) prefs.putString("node_name", server.arg("node_name"));
-        if (server.hasArg("wifi_mode")) {
-            String wm = server.arg("wifi_mode");
-            prefs.putBool("ap_mode", (wm == "AP" || wm == "0"));
-        }
-        if (server.hasArg("ap_ssid")) prefs.putString("ap_ssid", server.arg("ap_ssid"));
-        if (server.hasArg("ap_pass")) prefs.putString("ap_pass", server.arg("ap_pass"));
-        if (server.hasArg("wifi_ssid")) prefs.putString("ssid", server.arg("wifi_ssid"));
-        if (server.hasArg("wifi_pass")) prefs.putString("pass", server.arg("wifi_pass"));
-        if (newBitrate) prefs.putUInt("bitrate", newBitrate);
-        if (newCanChipType >= 0) prefs.putUChar("can_chip", (uint8_t)newCanChipType);
-        if (pinSubmitted[0]) prefs.putUChar("can_tx_pin", effectivePins[0]);
-        if (pinSubmitted[1]) prefs.putUChar("can_rx_pin", effectivePins[1]);
-        if (pinSubmitted[2]) prefs.putUChar("tja_stb_pin", effectivePins[2]);
-        if (pinSubmitted[3]) prefs.putUChar("tja_en_pin", effectivePins[3]);
-        if (pinSubmitted[4]) prefs.putUChar("tja_err_pin", effectivePins[4]);
-        prefs.end();
-        if (adminPassSubmitted) {
-            DeviceSecrets::setAdminPassword(server.arg("admin_pass"));
-            WebAuth::revokeAll();
-        }
-        server.send(200, "application/json", "{\"ok\":true}");
-        delay(300);
-        ESP.restart();
-    });
-
-    auto handleSystemReboot = []() {
-        Serial.println("[WEB] System Reboot requested via Web UI. Restarting ESP32...");
-        server.send(200, "application/json", "{\"ok\":true}");
-        delay(250);
-        ESP.restart();
-    };
-    onApi("/api/reboot", HTTP_POST, handleSystemReboot);
-    onApi("/api/system/reboot", HTTP_POST, handleSystemReboot);
-
-    auto handleSystemSafeBoot = []() {
-        Serial.println("[WEB] Safe Boot Recovery Mode requested via Web UI.");
-        server.send(200, "application/json", "{\"ok\":true}");
-        delay(200);
-        SafeBoot::enableAndReboot();
-    };
-    onApi("/api/safeboot", HTTP_POST, handleSystemSafeBoot);
-    onApi("/api/system/safeboot", HTTP_POST, handleSystemSafeBoot);
-
-    auto handleSystemFactoryReset = []() {
-        Serial.println("[WEB] Factory Reset requested via Web UI. Erasing NVS flash...");
-        // Wipes all settings (and the admin password) but keeps the per-device password, so the
-        // board is still reachable afterwards with the password printed on the serial console.
-        DeviceSecrets::factoryResetNvsKeepDevicePassword();
-        server.send(200, "application/json", "{\"ok\":true}");
-        delay(300);
-        ESP.restart();
-    };
-    onApi("/api/factory_reset", HTTP_POST, handleSystemFactoryReset);
-    onApi("/api/system/factory_reset", HTTP_POST, handleSystemFactoryReset);
+    // Route groups, one file each (src/core/routes_*.cpp).
+    HdWeb::registerDiagnosticRoutes();   // read DID, ECU info, module search/scan, DTCs, live inputs
+    HdWeb::registerOutputRoutes();       // actuator / output tests
+    HdWeb::registerSpecialRoutes();      // per-module special functions
+    HdWeb::registerToolRoutes();         // flags, DTC lookup, vehicle info, FOB/PIN, guided procedures, raw UDS
+    HdWeb::registerSystemRoutes();       // config, reboot, safe boot, factory reset
 
     // Firmware updates are written from the safe-boot (factory) firmware only - see safe_boot.cpp /update.
     // The main app runs from ota_0 and cannot overwrite itself, so it has no upload endpoint.

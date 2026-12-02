@@ -101,8 +101,8 @@ static bool snapshot(float &frontSpd, float &rearSpd) {
     if (hrc) p+=snprintf(s_telem+p,sizeof(s_telem)-p,"R-cal %.1f ",(double)rc);
     if (hrm) p+=snprintf(s_telem+p,sizeof(s_telem)-p,"R-mc %.1f ",(double)rm);
     if (hpm) p+=snprintf(s_telem+p,sizeof(s_telem)-p,"pump %s ",pump>0.5f?"ON":"off");
-    p+=snprintf(s_telem+p,sizeof(s_telem)-p,"spd F%.0f/R%.0f batt %.1fV",
-                (double)(frontSpd<0?0:frontSpd),(double)(rearSpd<0?0:rearSpd),(double)bv);
+    p+=snprintf(s_telem+p,sizeof(s_telem)-p,"spd F%.0f/R%.0f %s batt %.1fV",
+                (double)displaySpeed(frontSpd<0?0:frontSpd),(double)displaySpeed(rearSpd<0?0:rearSpd),displaySpeedUnit(),(double)bv);
     return true;
 }
 
@@ -280,7 +280,8 @@ static bool present() {
                 }
                 if ((fs > 0.5f) || (rs > 0.5f)) {
                     Serial.printf("[PROC:%s] ABORT: wheels moving (F%.0f/R%.0f) - no actuation.\n", id, (double)fs, (double)rs);
-                    snprintf(s_note, sizeof(s_note), "SAFETY STOP: wheels turning (F%.0f/R%.0f km/h). Actuation blocked.", (double)fs, (double)rs);
+                    snprintf(s_note, sizeof(s_note), "SAFETY STOP: wheels turning (F%.0f/R%.0f %s). Actuation blocked.",
+                             (double)displaySpeed(fs), (double)displaySpeed(rs), displaySpeedUnit());
                     s_aborted = true; teardown();
                     return false;
                 }

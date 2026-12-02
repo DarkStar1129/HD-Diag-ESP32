@@ -223,7 +223,7 @@ bool AbsOutputs::command(const char *testKey, const char *operationName, char *s
         float speedKmh = 0.0f;
         const bool speedKnown = UdsHandler::readSpeedForInterlock(speedKmh, 350);
         if (speedKnown && speedKmh > 0.0f) {
-            setStatusMessage("Blocked: vehicle is moving (%.1f km/h) - %s not started", (double)speedKmh, kindDef.name);
+            setStatusMessage("Blocked: vehicle is moving (%.1f %s) - %s not started", (double)displaySpeed(speedKmh), displaySpeedUnit(), kindDef.name);
             return finish(false);
         }
         if (!speedKnown && !allowUnknownSpeed) {
@@ -281,7 +281,7 @@ void AbsOutputs::loop() {
                     int kindIndex = activeProfile()->kinds[profilePos];
                     if (outputStates[kindIndex].currentState) releaseOutputKind(kindIndex);
                 }
-                setStatusMessage("Wheel movement detected (%.1f km/h) - all ABS tests stopped, control returned to ABS", (double)speedKmh);
+                setStatusMessage("Wheel movement detected (%.1f %s) - all ABS tests stopped, control returned to ABS", (double)displaySpeed(speedKmh), displaySpeedUnit());
                 statusDirty = true;
             }
         }

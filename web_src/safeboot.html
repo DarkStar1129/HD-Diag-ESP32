@@ -642,7 +642,7 @@
 // and the request is retried once the user has logged in. The password is the
 // device password printed on the USB serial console at boot, unless an admin
 // password was set in Settings.
-// NOTE: the same block is duplicated in web_src/main.js - keep both in sync.
+// NOTE: the same block is duplicated in web_src/js/01-core-auth.js - keep both in sync.
 // ----------------------------------------------------------------------------
 const hdAuth = {
   token: (() => { try { return sessionStorage.getItem('hdAuthToken') || ''; } catch (e) { return ''; } })(),

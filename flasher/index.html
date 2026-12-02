@@ -1,0 +1,70 @@
+<!doctype html>
+<!--
+  HD-Diag-ESP32 browser flasher (GitHub Pages). Published by .github/workflows/release.yml together with
+  manifest.json and the firmware parts of the tagged release. Uses ESP Web Tools (Web Serial).
+  Original work Copyright (C) 2026 Henzulea Daniel (ESP32-HD). GPL-3.0-or-later - see LICENSE.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HD-Diag-ESP32 Flasher</title>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10.4.0/dist/web/install-button.js?module"></script>
+  <style>
+    :root { --bg: #0b0a0d; --card: #151a21; --line: rgba(255,255,255,0.12); --text: #e8edf2; --muted: #9aa4ae; --orange: #ff6a1a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+    main { max-width: 680px; margin: 0 auto; padding: 32px 16px 48px; }
+    h1 { margin: 0 0 4px; font-size: 26px; }
+    h1 .hd { color: var(--orange); }
+    h2 { font-size: 17px; margin: 28px 0 8px; }
+    .sub { color: var(--muted); margin: 0 0 24px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+    .warn { border-color: rgba(255,106,26,0.5); }
+    ol, ul { padding-left: 20px; margin: 8px 0; }
+    li { margin: 4px 0; }
+    code { background: rgba(255,255,255,0.08); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+    a { color: var(--orange); }
+    esp-web-install-button { display: inline-block; margin: 12px 0 4px; }
+    esp-web-install-button button[slot="activate"] { background: var(--orange); color: #111; border: 0; border-radius: 8px;
+      padding: 12px 22px; font-weight: 700; font-size: 16px; cursor: pointer; }
+    .unsupported, .not-allowed { color: var(--orange); }
+  </style>
+</head>
+<body>
+<main>
+  <h1><span class="hd">HD</span> Diag ESP32 flasher</h1>
+  <p class="sub">Install the firmware on an ESP32 straight from your browser - no PlatformIO needed.</p>
+
+  <div class="card">
+    <ol>
+      <li>Use <strong>Chrome or Edge on a computer</strong> (Web Serial is not available on phones, Safari or Firefox).</li>
+      <li>Plug the ESP32 into USB. If no port shows up, install the USB-serial driver for your board (CP210x or CH340).</li>
+      <li>Click <strong>Install</strong> and pick the board's port.</li>
+    </ol>
+    <esp-web-install-button manifest="manifest.json">
+      <button slot="activate">Install</button>
+      <span slot="unsupported" class="unsupported">This browser can't flash devices. Use Chrome or Edge on a desktop computer.</span>
+      <span slot="not-allowed" class="not-allowed">Flashing needs a secure (https) page.</span>
+    </esp-web-install-button>
+  </div>
+
+  <h2>New board or existing board?</h2>
+  <div class="card warn">
+    <ul>
+      <li><strong>New board:</strong> tick <em>Erase device</em> when asked. The firmware then creates a new random device password on first boot.</li>
+      <li><strong>Existing board:</strong> leave <em>Erase device</em> unticked to keep your settings and device password - or, easier, update from the web UI's firmware update button with <code>hd-diag-esp32-app.bin</code> from the release.</li>
+    </ul>
+  </div>
+
+  <h2>After installing: get the device password</h2>
+  <div class="card">
+    <p>The board prints its device password on the USB serial console at every boot, at <strong>921600 baud</strong> (the flasher's own "Logs" view uses a different speed, so the text there is garbled). Open a serial terminal at 921600 - for example <a href="https://espressif.github.io/esptool-js/" target="_blank" rel="noopener">Espressif's web console</a> (choose 921600, Connect, then reset the board) - and look for:</p>
+    <p><code>[SEC] Device password : xxxxxxxxxxxx</code></p>
+    <p>Then join the <code>HD-Diag-ESP32</code> Wi-Fi network with that password, open <code>http://192.168.4.1</code> and log in with the same password.</p>
+  </div>
+
+  <p class="sub" style="margin-top:28px">Not affiliated with Harley-Davidson. This tool can drive real actuators - read the Safety section of the README first. Free software under GPL-3.0-or-later, no warranty.</p>
+</main>
+</body>
+</html>

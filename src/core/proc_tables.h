@@ -13,7 +13,7 @@
 // Real 2F pump/solenoid commands, no Security Access. Split into two independent menu buttons (Front, Rear).
 // The common safety/setup warnings, the bike-on-stand reminder and the "do a manual bleed first" reminder
 // are all shown together in ONE popup before the engine is even started (see the confirm dialog built in
-// procStart(), web_src/main.js), so none of that text is repeated here as a step. Each is a complete,
+// procStart(), web_src/js/07-special-functions.js), so none of that text is repeated here as a step. Each is a complete,
 // standalone circuit bleed that returns the ABS to the default session when done. After bleeding, run
 // "ABS: complete installation" to clear the service flag (C1158).
 
@@ -153,7 +153,7 @@ static const ProcStep ABS_BLEED_REAR_STEPS[] = {
 // ACTIVATE this slot (2F 31 01 08 for FOB 1 / 10 for FOB 2 - the activation bits are cumulative), status
 // (22 0203), finalize (clear the flag again). This UI engine's guided-procedure popup is NOT used for FOB
 // assignment any more (the BCM special-function list uses its own "Original value / new value / confirm /
-// place FOB near the bike" card flow instead - see web_src/main.js fob1Assign()/fob2Assign() and
+// place FOB near the bike" card flow instead - see web_src/js/08-status-settings-security.js fob1Assign()/fob2Assign() and
 // /api/bcm/fob_write in web_server.cpp); these two tables are kept for reference/direct-id testing only.
 static const ProcStep FOB_ASSIGN1_STEPS[] = {
     { P_INFO,    0,      PT_NONE, "Key FOB assignment - 1 FOB. Have the FOB and its printed serial ready.", "prompt" },

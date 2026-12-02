@@ -316,7 +316,7 @@ bool UdsHandler::decodeLocalUdsFrame(uint32_t canIdentifier, uint8_t dlc, const 
         return true;
     }
 
-    snprintf(outputSummaryBuffer, maxOutputLength, "UDS Diagnostic Frame (ID 0x%03X, DLC %u)", canIdentifier, dlc);
+    snprintf(outputSummaryBuffer, maxOutputLength, "UDS Diagnostic Frame (ID 0x%03lX, DLC %u)", canIdentifier, dlc);
     return true;
 }
 
@@ -421,7 +421,7 @@ bool UdsHandler::sendDiagnosticRequest(uint32_t targetModuleId, uint8_t sid, uin
     last_tester_present_ms    = now;
     portEXIT_CRITICAL(&udsMux);
 
-    CAN_TRACE("[UDS-TX] ID=0x%03X (ExpectRX=0x%03X) | SID=0x%02X | Frame=[%02X %02X %02X %02X %02X %02X %02X %02X]\n",
+    CAN_TRACE("[UDS-TX] ID=0x%03lX (ExpectRX=0x%03lX) | SID=0x%02X | Frame=[%02X %02X %02X %02X %02X %02X %02X %02X]\n",
                   targetModuleId, (targetModuleId == 0x7DF) ? 0x7E8 : (targetModuleId + 8), sid,
                   payload[0], payload[1], payload[2], payload[3],
                   payload[4], payload[5], payload[6], payload[7]);
@@ -438,7 +438,7 @@ bool UdsHandler::sendDiagnosticRequest(uint32_t targetModuleId, uint8_t sid, uin
     portENTER_CRITICAL(&udsMux);
     active_uds.pending = false;
     portEXIT_CRITICAL(&udsMux);
-    CAN_TRACE("[UDS-TX] ERROR: CAN transmit failed for ID=0x%03X, SID=0x%02X\n", targetModuleId, sid);
+    CAN_TRACE("[UDS-TX] ERROR: CAN transmit failed for ID=0x%03lX, SID=0x%02X\n", targetModuleId, sid);
     return false;
 }
 
@@ -476,7 +476,7 @@ void UdsHandler::inspectFrame(const twai_message_t &msg) {
                 }
                 if (!already && scan_count < 16) {
                     scan_detected_ids[scan_count++] = mod_id;
-                    CAN_TRACE("[UDS-SCAN] Discovered ECU Module at Request ID 0x%03X (Reply ID 0x%03X, SID 0x%02X)\n",
+                    CAN_TRACE("[UDS-SCAN] Discovered ECU Module at Request ID 0x%03lX (Reply ID 0x%03lX, SID 0x%02X)\n",
                                   mod_id, msg.identifier, sid);
                 }
             }
@@ -525,7 +525,7 @@ void UdsHandler::inspectFrame(const twai_message_t &msg) {
             active_uds.completed   = true;
             portEXIT_CRITICAL(&udsMux);
 
-            CAN_TRACE("[ISOTP] ERROR: Sequence mismatch on 0x%03X (expected SN=%u, got SN=%u). Aborting transfer.\n",
+            CAN_TRACE("[ISOTP] ERROR: Sequence mismatch on 0x%03lX (expected SN=%u, got SN=%u). Aborting transfer.\n",
                           msg.identifier, exp_sn, sn);
             return;
         }
@@ -646,7 +646,7 @@ void UdsHandler::inspectFrame(const twai_message_t &msg) {
             active_uds.completed   = true;
             portEXIT_CRITICAL(&udsMux);
 
-            CAN_TRACE("[ISOTP] Reassembly Complete from 0x%03X: %s\n", msg.identifier, s_isotp_decoded_buf);
+            CAN_TRACE("[ISOTP] Reassembly Complete from 0x%03lX: %s\n", msg.identifier, s_isotp_decoded_buf);
 
             if (xSemaphoreTake(metricsMutex, 0) == pdTRUE) {
                 metrics.uds_replies_count++;
@@ -745,7 +745,7 @@ void UdsHandler::inspectFrame(const twai_message_t &msg) {
             CanDriver::transmit(fc_tx_id, msg.extd, false, 8, fc_frame);
         }
         if (ff_armed) {
-            CAN_TRACE("[ISOTP] First Frame RX from 0x%03X (TotalLen=%u B, CopiedFF=%u B, SID=0x%02X) -> Flow Control (0x30 CTS) sent to 0x%03X\n",
+            CAN_TRACE("[ISOTP] First Frame RX from 0x%03lX (TotalLen=%u B, CopiedFF=%u B, SID=0x%02X) -> Flow Control (0x30 CTS) sent to 0x%03lX\n",
                           msg.identifier, total_len, ff_copied, msg.data[2], fc_tx_id);
         }
         return;
@@ -782,7 +782,7 @@ void UdsHandler::inspectFrame(const twai_message_t &msg) {
                 active_uds.start_ms    = now;
                 last_tester_present_ms = now;
                 portEXIT_CRITICAL(&udsMux);
-                CAN_TRACE("[UDS-RX] NRC 0x78 (ResponsePending) from 0x%03X for SID 0x%02X -> Extending P2* timer.\n",
+                CAN_TRACE("[UDS-RX] NRC 0x78 (ResponsePending) from 0x%03lX for SID 0x%02X -> Extending P2* timer.\n",
                               msg.identifier, expected_sid);
                 return;
             }
@@ -848,7 +848,7 @@ void UdsHandler::inspectFrame(const twai_message_t &msg) {
             last_tester_present_ms   = now;
             portEXIT_CRITICAL(&udsMux);
 
-            CAN_TRACE("[UDS-RX] Single Frame from 0x%03X (%u ms): %s\n",
+            CAN_TRACE("[UDS-RX] Single Frame from 0x%03lX (%lu ms): %s\n",
                           msg.identifier, active_uds.elapsed_ms, decoded_buf);
 
             if (xSemaphoreTake(metricsMutex, 0) == pdTRUE) {
@@ -888,7 +888,7 @@ void UdsHandler::setTesterPresent(bool enable, uint32_t targetModuleId) {
         tester_present_enabled = true;
         tester_present_target  = targetModuleId;
         if (target_changed || last_tester_present_ms == 0) {
-            Serial.printf("[UDS-TP] Starting 2000ms TesterPresent (0x3E 00) keepalive for Module 0x%03X.\n", targetModuleId);
+            Serial.printf("[UDS-TP] Starting 2000ms TesterPresent (0x3E 00) keepalive for Module 0x%03lX.\n", targetModuleId);
             // Transmit the initial single Tester Present keepalive frame upon entering module
             last_tester_present_ms = millis();
             const uint8_t tp_frame[8] = {0x02, 0x3E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
@@ -1102,11 +1102,11 @@ bool UdsHandler::readDidSynchronous(uint32_t targetModuleId, uint16_t did, char 
 
     for (int query_attempt = 0; query_attempt < MAX_QUERY_ATTEMPTS; query_attempt++) {
         if (query_attempt > 0) {
-            Serial.printf("[UDS-DID] Retrying ReadDataByIdentifier (0x22) for %s (0x%04X) on ECU 0x%03X (Attempt %d/%d)...\n",
+            Serial.printf("[UDS-DID] Retrying ReadDataByIdentifier (0x22) for %s (0x%04X) on ECU 0x%03lX (Attempt %d/%d)...\n",
                           getHDDidName(did), did, targetModuleId, query_attempt + 1, MAX_QUERY_ATTEMPTS);
             delay(60);
         } else {
-            Serial.printf("[UDS-DID] Requesting %s (DID 0x%04X) from ECU 0x%03X...\n",
+            Serial.printf("[UDS-DID] Requesting %s (DID 0x%04X) from ECU 0x%03lX...\n",
                           getHDDidName(did), did, targetModuleId);
         }
 
@@ -1119,7 +1119,7 @@ bool UdsHandler::readDidSynchronous(uint32_t targetModuleId, uint16_t did, char 
             }
         }
         if (!sent) {
-            Serial.printf("[UDS-DID] ERROR: Failed to transmit ReadDID 0x%04X to 0x%03X (attempt %d)\n", did, targetModuleId, query_attempt + 1);
+            Serial.printf("[UDS-DID] ERROR: Failed to transmit ReadDID 0x%04X to 0x%03lX (attempt %d)\n", did, targetModuleId, query_attempt + 1);
             continue;
         }
 
@@ -1216,7 +1216,7 @@ bool UdsHandler::readDidSynchronous(uint32_t targetModuleId, uint16_t did, char 
     last_tester_present_ms = millis();
     portEXIT_CRITICAL(&udsMux);
 
-    Serial.printf("[UDS-DID] TIMEOUT: No valid response for %s (0x%04X) from ECU 0x%03X.\n",
+    Serial.printf("[UDS-DID] TIMEOUT: No valid response for %s (0x%04X) from ECU 0x%03lX.\n",
                   getHDDidName(did), did, targetModuleId);
     diag_sequence_active = prev_seq_active;
     return false;
@@ -1880,7 +1880,7 @@ bool UdsHandler::searchModulesSynchronous(uint32_t *outputModuleIds, size_t maxM
     memset(scan_detected_ids, 0, sizeof(scan_detected_ids));
     scan_in_progress = true;
 
-    CAN_TRACE("[UDS-SCAN] Broadcasting TesterPresent (02 3E 00) to 0x7DF -> Listening %u ms for HD ECUs...\n", timeoutMs);
+    CAN_TRACE("[UDS-SCAN] Broadcasting TesterPresent (02 3E 00) to 0x7DF -> Listening %lu ms for HD ECUs...\n", timeoutMs);
 
     // Send single Tester Present command to ID 0x7DF (Broadcast):
     // 02 3E 00 00 00 00 00 00
@@ -1926,7 +1926,7 @@ bool UdsHandler::readDtcSynchronous(uint32_t targetModuleId, HDDtcRecord *output
     bool prev_seq = diag_sequence_active;
     diag_sequence_active = true;
 
-    Serial.printf("[UDS-DTC] Reading DTCs (Service 0x19 02 09) from ECU 0x%03X...\n", targetModuleId);
+    Serial.printf("[UDS-DTC] Reading DTCs (Service 0x19 02 09) from ECU 0x%03lX...\n", targetModuleId);
 
     // Reliable read over the WiFi CAN bridge, same pattern as "Read ECU information" (readDid): a short
     // per-try wait (500 ms) with a brief settle between tries, retried several times on NO answer. A lost
@@ -1947,7 +1947,7 @@ bool UdsHandler::readDtcSynchronous(uint32_t targetModuleId, HDDtcRecord *output
             if (snap.completed) {
                 if (snap.is_negative) {                           // module answered negatively -> do not retry
                     diag_sequence_active = prev_seq;
-                    Serial.printf("[UDS-DTC] Negative response from ECU 0x%03X.\n", targetModuleId);
+                    Serial.printf("[UDS-DTC] Negative response from ECU 0x%03lX.\n", targetModuleId);
                     return false;
                 }
                 // 1. Multi-Frame ISO-TP response (full_payload): 0x59 0x02 <mask> then 4-byte DTC records
@@ -1959,10 +1959,10 @@ bool UdsHandler::readDtcSynchronous(uint32_t targetModuleId, HDDtcRecord *output
                     }
                     diag_sequence_active = prev_seq;
                     if (snap.truncated) {
-                        Serial.printf("[UDS-DTC] WARNING: ECU 0x%03X sent more DTC data than the %u-byte buffer - list is incomplete.\n",
+                        Serial.printf("[UDS-DTC] WARNING: ECU 0x%03lX sent more DTC data than the %u-byte buffer - list is incomplete.\n",
                                       targetModuleId, (unsigned)UDS_MAX_PAYLOAD);
                     }
-                    Serial.printf("[UDS-DTC] Read %u DTC(s) via ISO-TP Multi-Frame from ECU 0x%03X (try %u).\n", *outputCount, targetModuleId, attempt + 1);
+                    Serial.printf("[UDS-DTC] Read %u DTC(s) via ISO-TP Multi-Frame from ECU 0x%03lX (try %u).\n", *outputCount, targetModuleId, attempt + 1);
                     return true;
                 }
                 // 2. Single Frame response (rx_data)
@@ -1973,7 +1973,7 @@ bool UdsHandler::readDtcSynchronous(uint32_t targetModuleId, HDDtcRecord *output
                                       outputDtcRecords[(*outputCount)++]);
                     }
                     diag_sequence_active = prev_seq;
-                    Serial.printf("[UDS-DTC] Read %u DTC(s) via Single Frame from ECU 0x%03X (try %u).\n", *outputCount, targetModuleId, attempt + 1);
+                    Serial.printf("[UDS-DTC] Read %u DTC(s) via Single Frame from ECU 0x%03lX (try %u).\n", *outputCount, targetModuleId, attempt + 1);
                     return true;
                 }
                 answered = true;   // completed but unrecognized shape -> break and retry
@@ -1984,7 +1984,7 @@ bool UdsHandler::readDtcSynchronous(uint32_t targetModuleId, HDDtcRecord *output
         (void)answered;
     }
     diag_sequence_active = prev_seq;
-    Serial.printf("[UDS-DTC] TIMEOUT: no valid DTC response from ECU 0x%03X after %u tries.\n", targetModuleId, tries);
+    Serial.printf("[UDS-DTC] TIMEOUT: no valid DTC response from ECU 0x%03lX after %u tries.\n", targetModuleId, tries);
     return false;
 }
 
@@ -1993,7 +1993,7 @@ bool UdsHandler::clearDtcSynchronous(uint32_t targetModuleId, uint32_t timeoutMs
     bool prev_seq = diag_sequence_active;
     diag_sequence_active = true;
 
-    Serial.printf("[UDS-CLEAR] Sending ClearDiagnosticInformation (04 14 FF FF FF) to ECU 0x%03X...\n", targetModuleId);
+    Serial.printf("[UDS-CLEAR] Sending ClearDiagnosticInformation (04 14 FF FF FF) to ECU 0x%03lX...\n", targetModuleId);
 
     // Send ClearDiagnosticInformation (Service 0x14): 04 14 FF FF FF 00 00 00
     if (!sendDiagnosticRequest(targetModuleId, UDS_SID_CLEAR_DTC, 0xFF, 0xFF)) {
@@ -2007,13 +2007,13 @@ bool UdsHandler::clearDtcSynchronous(uint32_t targetModuleId, uint32_t timeoutMs
         if (snap.completed) {
             diag_sequence_active = prev_seq;
             bool ok = !snap.is_negative;
-            Serial.printf("[UDS-CLEAR] ECU 0x%03X ClearDTC result: %s\n", targetModuleId, ok ? "POSITIVE (0x54)" : "NEGATIVE (0x7F)");
+            Serial.printf("[UDS-CLEAR] ECU 0x%03lX ClearDTC result: %s\n", targetModuleId, ok ? "POSITIVE (0x54)" : "NEGATIVE (0x7F)");
             return ok;
         }
         delay(5);
     }
     diag_sequence_active = prev_seq;
-    Serial.printf("[UDS-CLEAR] TIMEOUT waiting for ClearDTC (0x14) acknowledgment from ECU 0x%03X.\n", targetModuleId);
+    Serial.printf("[UDS-CLEAR] TIMEOUT waiting for ClearDTC (0x14) acknowledgment from ECU 0x%03lX.\n", targetModuleId);
     return false;
 }
 
@@ -2098,7 +2098,7 @@ bool UdsHandler::enterExtendedDiagnosticSession(uint32_t targetModuleId, uint32_
     bool prev_seq = diag_sequence_active;
     diag_sequence_active = true;
 
-    Serial.printf("[UDS-0x10] Transitioning ECU 0x%03X into Extended Diagnostic Session [02 10 03 00 00 00 00 00]\n", targetModuleId);
+    Serial.printf("[UDS-0x10] Transitioning ECU 0x%03lX into Extended Diagnostic Session [02 10 03 00 00 00 00 00]\n", targetModuleId);
 
     if (!sendDiagnosticRequest(targetModuleId, UDS_SID_DIAG_SESSION_CTRL, 0x03, 0x00, "02 10 03 00 00 00 00 00")) {
         diag_sequence_active = prev_seq;
@@ -2111,7 +2111,7 @@ bool UdsHandler::enterExtendedDiagnosticSession(uint32_t targetModuleId, uint32_
         if (snap.completed) {
             diag_sequence_active = prev_seq;
             bool ok = !snap.is_negative && (snap.rx_dlc >= 2 && snap.rx_data[1] == 0x50);
-            Serial.printf("[UDS-0x10] ECU 0x%03X Extended Session (0x10 0x03) response: %s\n",
+            Serial.printf("[UDS-0x10] ECU 0x%03lX Extended Session (0x10 0x03) response: %s\n",
                           targetModuleId, ok ? "POSITIVE (0x50)" : (snap.is_negative ? "NEGATIVE (0x7F)" : "COMPLETED"));
             return ok;
         }
@@ -2213,7 +2213,7 @@ bool UdsHandler::controlAbsActuatorOutput(uint16_t did, uint8_t state, ActuatorO
         outputResult.speed_interlock = true;
         outputResult.nrc             = 0x22;
         snprintf(outputResult.message, sizeof(outputResult.message),
-                 "Disabled: Vehicle is Moving (Wheel Speed %.1f km/h > 0 km/h).", maxWheelKmh);
+                 "Disabled: Vehicle is Moving (Wheel Speed %.1f %s > 0).", (double)displaySpeed(maxWheelKmh), displaySpeedUnit());
         Serial.printf("[UDS-ABS-0x2F] WHEEL SPEED SAFETY LOCK BLOCKED 0x%04X (%s): Speed=%.2f km/h > 0!\n",
                       did, actName, maxWheelKmh);
         return false;
@@ -2247,7 +2247,7 @@ bool UdsHandler::controlAbsActuatorOutput(uint16_t did, uint8_t state, ActuatorO
                  "06 2F %02X %02X 03 20 20 00", did_hi, did_lo);
     }
 
-    Serial.printf("[UDS-ABS-0x2F] TX to 0x%03X -> %s [%s] (state=%u)\n",
+    Serial.printf("[UDS-ABS-0x2F] TX to 0x%03lX -> %s [%s] (state=%u)\n",
                   targetModuleId, actName, outputResult.tx_frame_hex, state);
 
     if (!sendDiagnosticRequest(targetModuleId, UDS_SID_IO_CTRL_BY_ID, did_hi, did_lo, outputResult.tx_frame_hex)) {
@@ -2281,7 +2281,7 @@ bool UdsHandler::controlAbsActuatorOutput(uint16_t did, uint8_t state, ActuatorO
                     snprintf(outputResult.message, sizeof(outputResult.message),
                              "ABS Rejected %s (03 7F 2F %02X): %s", actName, outputResult.nrc, describeUdsNrc(outputResult.nrc));
                 }
-                Serial.printf("[UDS-ABS-0x2F] NRC 0x%02X from 0x%03X for %s: %s\n",
+                Serial.printf("[UDS-ABS-0x2F] NRC 0x%02X from 0x%03lX for %s: %s\n",
                               outputResult.nrc, snap.rx_id, actName, outputResult.message);
                 if (slot) {
                     slot->active      = false;
@@ -2334,7 +2334,7 @@ bool UdsHandler::controlAbsActuatorOutput(uint16_t did, uint8_t state, ActuatorO
     diag_sequence_active = prev_seq;
     snprintf(outputResult.message, sizeof(outputResult.message),
              "ABS Module Communication Timeout");
-    Serial.printf("[UDS-ABS-0x2F] TIMEOUT waiting for 0x6F response from ABS 0x%03X for %s (0x%04X)\n",
+    Serial.printf("[UDS-ABS-0x2F] TIMEOUT waiting for 0x6F response from ABS 0x%03lX for %s (0x%04X)\n",
                   targetModuleId, actName, did);
     return false;
 }
@@ -2401,7 +2401,7 @@ bool UdsHandler::controlActuatorOutput(uint32_t targetModuleId, uint16_t did, ui
                  "06 2F %02X %02X 03 20 00 00", did_hi, did_lo);
     }
 
-    Serial.printf("[UDS-0x2F] TX to 0x%03X -> %s [%s] (state=%u)\n",
+    Serial.printf("[UDS-0x2F] TX to 0x%03lX -> %s [%s] (state=%u)\n",
                   targetModuleId, actName, outputResult.tx_frame_hex, state);
 
     if (!sendDiagnosticRequest(targetModuleId, UDS_SID_IO_CTRL_BY_ID, did_hi, did_lo, outputResult.tx_frame_hex)) {
@@ -2429,7 +2429,7 @@ bool UdsHandler::controlActuatorOutput(uint32_t targetModuleId, uint16_t did, ui
                 outputResult.nrc         = (snap.rx_dlc >= 4 && snap.rx_data[1] == 0x7F) ? snap.rx_data[3] : 0x10;
                 snprintf(outputResult.message, sizeof(outputResult.message),
                          "ECU Rejected %s: %s", actName, describeUdsNrc(outputResult.nrc));
-                Serial.printf("[UDS-0x2F] NRC 0x%02X from 0x%03X for %s: %s\n",
+                Serial.printf("[UDS-0x2F] NRC 0x%02X from 0x%03lX for %s: %s\n",
                               outputResult.nrc, snap.rx_id, actName, outputResult.message);
                 if (slot) {
                     slot->active      = false;
@@ -2456,7 +2456,7 @@ bool UdsHandler::controlActuatorOutput(uint32_t targetModuleId, uint16_t did, ui
                     outputResult.current_state     = 2; // PULSING
                     outputResult.pulse_duration_ms = slot->pulse_ms;
                     snprintf(outputResult.message, sizeof(outputResult.message),
-                             "%s pulsing (%u ms) -> Auto-reset armed.", actName, slot->pulse_ms);
+                             "%s pulsing (%lu ms) -> Auto-reset armed.", actName, slot->pulse_ms);
                 } else {
                     slot->active            = true;
                     slot->timer_armed       = false;
@@ -2485,8 +2485,8 @@ bool UdsHandler::controlActuatorOutput(uint32_t targetModuleId, uint16_t did, ui
 
     diag_sequence_active = prev_seq;
     snprintf(outputResult.message, sizeof(outputResult.message),
-             "Communication Timeout - No Response from ECU (0x%03X) for %s.", targetModuleId, actName);
-    Serial.printf("[UDS-0x2F] TIMEOUT waiting for 0x6F response from 0x%03X for %s (0x%04X)\n",
+             "Communication Timeout - No Response from ECU (0x%03lX) for %s.", targetModuleId, actName);
+    Serial.printf("[UDS-0x2F] TIMEOUT waiting for 0x6F response from 0x%03lX for %s (0x%04X)\n",
                   targetModuleId, actName, did);
     return false;
 }
@@ -2518,7 +2518,7 @@ bool UdsHandler::serviceActuatorTimers(uint16_t &outputResetDid, uint32_t &outpu
                 last_abs_tp_80_ms = now;
             }
 
-            Serial.printf("[UDS-0x2F] Async pulse timer (%u ms) expired for %s (0x%04X on 0x%03X) -> Sent Reset to ECU [04 2F %02X %02X 00 00 00 00]\n",
+            Serial.printf("[UDS-0x2F] Async pulse timer (%lu ms) expired for %s (0x%04X on 0x%03lX) -> Sent Reset to ECU [04 2F %02X %02X 00 00 00 00]\n",
                           slot.pulse_ms, slot.name, slot.did, targetModuleId, did_hi, did_lo);
             return true;
         }
@@ -2566,7 +2566,7 @@ void UdsHandler::cleanupAllActuatorOutputs(uint32_t targetModuleId) {
     bool prev_seq = diag_sequence_active;
     diag_sequence_active = true;
 
-    Serial.printf("[UDS-CLEANUP] Returning control to ECU (0x%03X) for all 7 ECM output actuators + Session Reset (02 10 01)...\n", targetModuleId);
+    Serial.printf("[UDS-CLEANUP] Returning control to ECU (0x%03lX) for all 7 ECM output actuators + Session Reset (02 10 01)...\n", targetModuleId);
 
     // 1. Transmit Return Control to ECU (04 2F <DID_H> <DID_L> 00 00 00 00) for all 7 ECM DIDs:
     //    0x0502, 0x0501, 0x0505, 0x0506, 0x0503, 0x0504, 0x0530

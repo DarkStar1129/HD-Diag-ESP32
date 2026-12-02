@@ -35,12 +35,17 @@ Factory and aftermarket HD scan tools are expensive, licensed, and closed. HD-Di
 
 | | |
 |---|---|
-** New screenshots pending.
+| ![Module scan](docs/screenshots/01-module-scan.png) Module auto-scan with live DTC counts | ![ECU identification](docs/screenshots/02-ecu-identification.png) ECU identification + decoded vehicle info |
+| ![Live inputs](docs/screenshots/03-live-inputs.png) Live module inputs (41 ECM parameters) | ![Output tests](docs/screenshots/04-output-tests.png) Actuator/output bench tests |
+| ![DTC read/clear](docs/screenshots/05-dtc-read-clear.png) Diagnostic trouble codes, read & clear | ![PIN & FOB](docs/screenshots/06-pin-and-fob.png) Anti-theft PIN write + Key FOB assignment |
+| ![ABS bleed](docs/screenshots/07-abs-bleed-procedure.png) Guided ABS bleed procedure with live pump-pulse tracking | |
+
+The screenshots were taken from the original ESP32-HD firmware with the header updated to the new name; the login screen and the new settings fields are not shown yet. A short demo video of the web UI is in [`docs/esp32-hd-webui-demo-video.mp4`](docs/esp32-hd-webui-demo-video.mp4).
 
 ## Hardware
 
 - **MCU**: ESP32 (dual-core Xtensa LX6 @ 240 MHz), 4 MB flash
-- **CAN PHY interface**: a regular CAN transceiver (e.g. TJA1050/MCP2551-class, 3.3 V/5 V) on the ESP32's built-in TWAI/CAN controller. **TJA1043** (or compatible) is supported as a **2nd PHY option**, adding standby/enable/fault-monitoring control on top of plain TX/RX.
+- **CAN PHY interface**: a regular CAN transceiver (SN65HVD230 recommended; TJA1050/MCP2551 work with a level divider) on the ESP32's built-in TWAI/CAN controller. **TJA1043** (or compatible) is supported as a **2nd PHY option**, adding standby/enable/fault-monitoring control on top of plain TX/RX.
 - **Bus**: 500 kbps High-Speed CAN (ISO 11898-2), tapped at the bike's diagnostic connector
 
 Note: the STB/EN/ERR_N pins below are **optional** — only needed if you use the TJA1043 (2nd PHY option). A plain transceiver only needs the TX/RX pins.
@@ -60,7 +65,55 @@ Note: the STB/EN/ERR_N pins below are **optional** — only needed if you use th
 
 All of the GPIO pins above can be reassigned from the web UI's Settings page and are stored in NVS — the table shows the **defaults** the firmware falls back to after a full NVM/settings reset, not fixed pins.
 
-Any ESP32 dev board + a regular CAN transceiver breakout (TJA1050, MCP2551, or similar) wired to TX/RX above will work. A TJA1043 (or similar) breakout is also supported as a 2nd PHY option, with its extra STB/EN/ERR_N pins (optional, not required by a plain transceiver) wired as shown for standby control and fault monitoring.
+Any ESP32 dev board with 4 MB flash and a CAN transceiver breakout wired to TX/RX above will work. A TJA1043 (or similar) breakout is also supported as a 2nd PHY option, with its extra STB/EN/ERR_N pins wired as shown for standby control and fault monitoring.
+
+### Parts list
+
+| Part | Example | Notes |
+|---|---|---|
+| ESP32 board | ESP32-DevKitC / any ESP32-WROOM-32 board, 4 MB flash | Not ESP32-S2/S3/C3 - the firmware targets the original ESP32. |
+| CAN transceiver | **SN65HVD230** breakout (3.3 V) | Recommended: runs on 3.3 V like the ESP32. TJA1050/MCP2551 boards are 5 V parts - see *Logic levels* below. |
+| 12 V → 5 V converter | Buck module rated for **≥ 30 V input**, ≥ 500 mA out | e.g. an LM2596-class module, or a 12 V USB car charger. The bike's 12 V can spike well above 14 V. |
+| Input protection | 1 A inline fuse, Schottky diode (e.g. SS34), TVS diode (e.g. SMBJ18A) | Fuse first, diode against reversed wires, TVS across the input against spikes. |
+| Diagnostic plug | Deutsch DT-series 6-pin, the counterpart of the plug on your bike | See *The bike's 6-pin connector* below. |
+| Wire | Twisted pair for CAN-H/CAN-L, ~0.5 mm² (20 AWG) for power | Keep the CAN pair twisted and as short as practical. |
+| Optional | Push button (safe boot, GPIO 4 to GND), 2 LEDs + 330 Ω resistors, small enclosure | Most dev boards already have an LED on GPIO 2. |
+
+### Power
+
+The ESP32 needs 5 V (into the board's 5V/VIN pin) or 3.3 V, never the bike's 12 V directly. A running bike's electrical system sits around 14 V and can spike much higher when cranking or if a battery terminal comes loose, so:
+
+- Put a **1 A fuse** right at the 12 V source.
+- Add a **Schottky diode** in series so swapped wires can't destroy anything, and a **TVS diode** (e.g. SMBJ18A) from 12 V to ground after it.
+- Use a buck converter rated for at least 30 V input to make 5 V for the board.
+- Power it only while you work on the bike (from the ignition-switched supply, or unplug it). It is a service tool, not something to leave connected while riding.
+
+During development you can simply power the ESP32 from its USB cable and connect only CAN-H, CAN-L and ground to the bike.
+
+### Wiring
+
+```
+ Bike 6-pin connector                 Protection + power                     ESP32 board
+ ─────────────────────                ──────────────────                     ───────────
+ +12 V ──── 1 A fuse ── diode ─┬─ TVS to GND ── buck 12 V→5 V ── 5 V ───────── 5V / VIN
+ Ground ───────────────────────┴───────────────────────────── GND ─────────── GND
+
+                                      CAN transceiver (SN65HVD230)
+ CAN-H ─────── twisted pair ───────── CANH          3V3 ──────────────────── 3V3
+ CAN-L ─────── twisted pair ───────── CANL          GND ──────────────────── GND
+                                                    CTX / TXD ────────────── GPIO 22
+                                                    CRX / RXD ────────────── GPIO 21
+```
+
+All grounds (bike, buck converter, transceiver, ESP32) must be connected together.
+
+### Termination resistor
+
+A CAN bus needs exactly two 120 Ω resistors, one at each end, and the bike already has both. Most cheap transceiver boards (SN65HVD230, TJA1050, MCP2551) also have a 120 Ω resistor fitted between CANH and CANL, usually marked `121` (often R2 on SN65HVD230 boards). For a short tap into the bike's bus it often still works, but it lowers the bus resistance from ~60 Ω to ~40 Ω and can cause errors. **Remove it** (desolder it, or cut one end). With the bike off and the board unplugged you should measure about 60 Ω between CAN-H and CAN-L at the bike connector.
+
+### Logic levels (TJA1050 / MCP2551 boards)
+
+These transceivers run on 5 V and their RXD output swings to 5 V, but ESP32 pins are 3.3 V only. If you use one, power it from 5 V and put a voltage divider on RXD (e.g. 1 kΩ from the transceiver's RXD to GPIO 21, and 2 kΩ from GPIO 21 to GND). TXD can be driven directly from the ESP32. The SN65HVD230 avoids this entirely.
 
 ### The bike's 6-pin connector
 
@@ -68,7 +121,16 @@ Any ESP32 dev board + a regular CAN transceiver breakout (TJA1050, MCP2551, or s
 
 This is the bike's own native 6-pin connector (not an OBD-II port) — usually a black weatherproof plug tucked under the seat or side cover, near the battery. This is where you tap into the HS-CAN bus with the CAN transceiver above.
 
+**Mating connector:** the diagnostic connector is a Deutsch DT-series 6-pin connector. Buy the *opposite half* of what is on your bike: a DT04-6P (pins) mates with a DT06-6S (sockets) and vice versa, plus the matching wedge lock (W6P for DT04, W6S for DT06) and size-16 contacts. Ready-made "Harley 6-pin diagnostic" pigtails are also sold online and save you the crimping.
+
 **Verify before building a cable**: pin numbering, wire colors, and connector shell style can vary by model/year. Cross-check against your bike's own wiring diagram, or probe the connector with a multimeter/scope (CAN H and L sit around 2.5 V idle, moving in opposite directions when there's bus traffic) before wiring it up.
+
+## Installing (no build tools needed)
+
+- **Browser flasher:** open https://darkstar1129.github.io/HD-Diag-ESP32/ in Chrome or Edge on a computer, plug the ESP32 in over USB and click **Install**. Tick *Erase device* for a new board.
+- **Release files:** every [release](https://github.com/DarkStar1129/HD-Diag-ESP32/releases) has the `.bin` files: `hd-diag-esp32-app.bin` to update an existing board from the web UI's firmware update button (settings are kept), and `hd-diag-esp32-full-NEW-BOARDS-ONLY.bin` for `esptool.py --chip esp32 write_flash 0x0 ...` on a blank chip.
+
+Releases and the flasher page are published by `.github/workflows/release.yml` when a version tag is pushed (for example `git tag v12.14 && git push origin v12.14`).
 
 ## Building & flashing
 
@@ -107,6 +169,7 @@ pio run -e flash_full -t fullflash --upload-port COM5           # Windows, if au
    This random password is generated on the very first boot and is unique to your board. Write it down.
 2. The board starts a WPA2 Wi-Fi access point (`HD-Diag-ESP32` by default) secured with that password. Connect your phone/laptop to it and open `http://192.168.4.1` (or whatever address your client gets).
    Boards that were set up before the rename keep the Wi-Fi names saved in their settings (e.g. `ESP-32-HD`) until you change them in Settings or do a factory reset.
+   No home/hotspot network is configured by default. To have the board join your phone hotspot or shop Wi-Fi instead, enter it under **Settings → Station (STA) SSID & Password**; if that network is not around, the board falls back to its own access point. (Older firmware shipped with a built-in `ESP32-HD` / `1122334455` network; boards still carrying it forget it on the next boot.)
 3. Log in to the web UI with the same device password. You can set your own AP password and admin password under **Settings**.
 4. Tap **Search** (or **Display All**) to find modules on the bus, pick one, and start diagnosing.
 
@@ -123,7 +186,8 @@ Every action in the web UI (and in the safe-boot recovery portal) requires a log
 
 - `pio run -e esp32_hd` / `pio run -e safeboot_hd` build the two firmwares; `pio test -e native` runs the host-side unit tests in `test/` (no ESP32 needed).
 - GitHub Actions (`.github/workflows/build.yml`) builds both firmwares and runs the unit tests on every push and pull request, and keeps the `.bin` files as build artifacts.
-- `web_src/` is the source of the web UI. `build_web_ui.py` turns it into the gzip'd headers in `src/web_ui/` before each build.
+- `web_src/` is the source of the web UI. The script lives in `web_src/js/` as numbered parts (`01-core-auth.js` ... `09-firmware-update-init.js`) that `build_web_ui.py` joins, in name order, into the single `main.js` the device serves. `build_web_ui.py` turns everything into the gzip'd headers in `src/web_ui/` before each build.
+- `src/core/web_server.cpp` holds the WebSocket and core routes; the per-area HTTP routes live in `src/core/routes_*.cpp` (see `web_server_internal.h`).
 
 ## Project status
 

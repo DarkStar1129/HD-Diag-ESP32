@@ -99,6 +99,11 @@ void SafeBoot::startRecoveryMode() {
     preferences.end();
 
     storedStaSsid.trim();
+    // Never join the old built-in STA network (published password) a board may still have saved.
+    if (storedStaPass == "1122334455" && (storedStaSsid == "ESP32-HD" || storedStaSsid == "HD-Diag-ESP32")) {
+        storedStaSsid = "";
+        storedStaPass = "";
+    }
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);              // initialise the Wi-Fi driver BEFORE any disconnect (avoids ESP_ERR_WIFI_NOT_INIT)
     WiFi.setSleep(false);
@@ -188,10 +193,10 @@ void SafeBoot::startRecoveryMode() {
         snprintf(
             jsonResponseBuffer,
             sizeof(jsonResponseBuffer),
-            "{\"node_name\":\"%s\",\"copyright\":\"%s\",\"safeboot_gpio\":%d,\"chip\":\"%s\",\"rev\":%d,\"cpu_mhz\":%u,\"uptime\":%lu,"
-            "\"flash\":%u,\"sketch_size\":%u,\"ota_slot_size\":%u,\"heap\":%u,\"mac\":\"%s\","
+            "{\"node_name\":\"%s\",\"copyright\":\"%s\",\"safeboot_gpio\":%d,\"chip\":\"%s\",\"rev\":%d,\"cpu_mhz\":%lu,\"uptime\":%lu,"
+            "\"flash\":%lu,\"sketch_size\":%lu,\"ota_slot_size\":%u,\"heap\":%lu,\"mac\":\"%s\","
             "\"ap_mode\":%s,\"wifi_mode\":\"%s\",\"ssid\":\"%s\",\"nvs_ssid\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,"
-            "\"can_bitrate\":%u,\"fw_version\":\"%s\",\"fw_build\":\"%s\"}",
+            "\"can_bitrate\":%lu,\"fw_version\":\"%s\",\"fw_build\":\"%s\"}",
             settings.node_name,
             APP_COPYRIGHT_STR,
             (int)SAFEBOOT_BUTTON_PIN,
