@@ -23,19 +23,23 @@ jobs:
           python-version: "3.12"
       - name: Install PlatformIO and esptool
         run: pip install --upgrade platformio esptool
-      - name: Build both firmwares
+      # Build one environment at a time and copy its output out straight away: building another
+      # environment can delete the previous one's .pio/build folder with this platform.
+      - name: Build the main app
         run: |
           pio run -e esp32_hd
+          mkdir -p stage
+          cp .pio/build/esp32_hd/bootloader.bin .pio/build/esp32_hd/partitions.bin stage/
+          cp .pio/build/esp32_hd/firmware.bin stage/app.bin
+      - name: Build the safe-boot firmware
+        run: |
           pio run -e safeboot_hd
+          cp .pio/build/safeboot_hd/firmware.bin stage/safeboot.bin
       - name: Collect release files
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || VERSION="dev-${GITHUB_SHA::7}"
-          M=.pio/build/esp32_hd
-          S=.pio/build/safeboot_hd
-          ls -la "$M" "$S"
-          find .pio/build -maxdepth 3 -name '*.bin' | sort
           # boot_app0.bin ships with the Arduino framework package (<framework>/tools/partitions/), not in the build folder.
           FRAMEWORK_DIR=$(python - <<'PY'
           from platformio.platform.factory import PlatformFactory
@@ -52,11 +56,11 @@ jobs:
           echo "boot_app0.bin: $BOOT_APP0"
           [ -f "$BOOT_APP0" ] || { echo "boot_app0.bin not found"; exit 1; }
           mkdir -p dist/flasher
-          cp "$M/bootloader.bin"  dist/bootloader.bin
-          cp "$M/partitions.bin"  dist/partitions.bin
+          cp stage/bootloader.bin  dist/bootloader.bin
+          cp stage/partitions.bin  dist/partitions.bin
           cp "$BOOT_APP0"         dist/boot_app0.bin
-          cp "$S/firmware.bin"    dist/hd-diag-esp32-safeboot.bin
-          cp "$M/firmware.bin"    dist/hd-diag-esp32-app.bin
+          cp stage/safeboot.bin    dist/hd-diag-esp32-safeboot.bin
+          cp stage/app.bin         dist/hd-diag-esp32-app.bin
           # One image for a blank chip (esptool write_flash 0x0 ...). It covers the settings area with
           # erased flash, so it is for new boards only - existing boards update through safe boot.
           python -m esptool --chip esp32 merge-bin -o dist/hd-diag-esp32-full-NEW-BOARDS-ONLY.bin \
