@@ -962,7 +962,7 @@ void MainWebServer::setLiveStream0200(bool enableStreaming) {
         // Set timestamp to millis() so the initial HTTP /api/uds/inputs query does not
         // collide back-to-back with the 200ms WebSocket poll in the same loop iteration.
         last_live_stream_0200_ms = millis();
-        Serial.printf("[WS-0200] Live telemetry stream ENABLED for %s (0x%03X) DID 0x0200 (Standard 0x3E paused; 0x22 0200 acts as functional keep-alive).\n",
+        Serial.printf("[WS-0200] Live telemetry stream ENABLED for %s (0x%03lX) DID 0x0200 (Standard 0x3E paused; 0x22 0200 acts as functional keep-alive).\n",
                       lookupModuleName(targetModuleId),
                       targetModuleId);
     } else {
@@ -974,7 +974,7 @@ void MainWebServer::setLiveStream0200(bool enableStreaming) {
         if (resumeTargetModuleId >= HD_MIN_DIAG_ID && resumeTargetModuleId <= HD_MAX_DIAG_ID) {
             UdsHandler::setTesterPresent(true, resumeTargetModuleId);
         }
-        Serial.printf("[WS-0200] Live telemetry stream STOPPED for DID 0x0200 -> Resumed standard TesterPresent (0x3E 00 every 2000ms) on 0x%03X.\n",
+        Serial.printf("[WS-0200] Live telemetry stream STOPPED for DID 0x0200 -> Resumed standard TesterPresent (0x3E 00 every 2000ms) on 0x%03lX.\n",
                       resumeTargetModuleId);
     }
 }
@@ -992,7 +992,7 @@ void MainWebServer::handleClient() {
     if (UdsHandler::serviceActuatorTimers(resetDid, resetTargetId, resetTxHex, sizeof(resetTxHex))) {
         char autoResetJson[300];
         snprintf(autoResetJson, sizeof(autoResetJson),
-                 "{\"type\":\"actuator_response\",\"module\":\"%s\",\"target_id\":\"0x%03X\",\"ok\":true,"
+                 "{\"type\":\"actuator_response\",\"module\":\"%s\",\"target_id\":\"0x%03lX\",\"ok\":true,"
                  "\"did\":\"%04X\",\"state\":0,\"auto_reset\":true,\"is_positive\":true,\"tx_hex\":\"%s\","
                  "\"message\":\"Pulse complete -> Returned control to ECU [%s].\"}",
                  (resetTargetId == HD_ECU_ABS) ? "abs" : "ecm",
@@ -1338,7 +1338,7 @@ void MainWebServer::init() {
 
         char activeIdHex[16] = "NONE";
         if (settings.active_module_id != 0) {
-            snprintf(activeIdHex, sizeof(activeIdHex), "0x%03X", settings.active_module_id);
+            snprintf(activeIdHex, sizeof(activeIdHex), "0x%03lX", settings.active_module_id);
         }
 
         const char *canChipStr = (settings.can_chip_type == CAN_CHIP_TJA1043) ? "tja1043" : "plain";
@@ -1348,11 +1348,11 @@ void MainWebServer::init() {
             json,
             sizeof(json),
             "{\"app_name\":\"%s\",\"node_name\":\"%s\",\"copyright\":\"%s\",\"fw_version\":\"%s\",\"fw_build\":\"%s\","
-            "\"chip\":\"%s\",\"rev\":%d,\"cpu_mhz\":%u,\"uptime\":%lu,\"free_heap\":%u,\"heap\":%u,"
-            "\"flash\":%u,\"sketch_size\":%u,\"ota_slot_size\":%u,\"mac\":\"%s\","
-            "\"wifi_mode\":\"%s\",\"wifi_ssid\":\"%s\",\"nvs_ssid\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,\"can_bitrate\":%u,\"bus_state\":\"%s\","
+            "\"chip\":\"%s\",\"rev\":%d,\"cpu_mhz\":%lu,\"uptime\":%lu,\"free_heap\":%lu,\"heap\":%lu,"
+            "\"flash\":%lu,\"sketch_size\":%lu,\"ota_slot_size\":%u,\"mac\":\"%s\","
+            "\"wifi_mode\":\"%s\",\"wifi_ssid\":\"%s\",\"nvs_ssid\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,\"can_bitrate\":%lu,\"bus_state\":\"%s\","
             "\"active_module_id\":\"%s\",\"active_module_name\":\"%s\",\"tester_present\":%s,"
-            "\"can_rx\":%u,\"can_tx\":%u,\"can_err\":%u,\"uds_queries\":%u,\"uds_replies\":%u,\"safeboot_gpio\":%d,"
+            "\"can_rx\":%lu,\"can_tx\":%lu,\"can_err\":%lu,\"uds_queries\":%lu,\"uds_replies\":%lu,\"safeboot_gpio\":%d,"
             "\"can_chip\":\"%s\",\"can_tx_pin\":%u,\"can_rx_pin\":%u,"
             "\"tja_stb_pin\":%u,\"tja_en_pin\":%u,\"tja_err_pin\":%u,\"tja_led_pin\":%u}",
             APP_NAME_STR,
@@ -1421,7 +1421,7 @@ void MainWebServer::init() {
         strncpy(settings.active_module_name, moduleName, sizeof(settings.active_module_name) - 1);
         settings.active_module_name[sizeof(settings.active_module_name) - 1] = '\0';
 
-        Serial.printf("[WEB] POST /api/uds/module/select -> Active ECU: 0x%03X (%s), Response ID: 0x%03X\n",
+        Serial.printf("[WEB] POST /api/uds/module/select -> Active ECU: 0x%03lX (%s), Response ID: 0x%03lX\n",
                       moduleId, strlen(moduleName) ? moduleName : "CUSTOM", moduleId + 8);
 
         // Start 2-second TesterPresent keepalive on Core 0
@@ -1431,7 +1431,7 @@ void MainWebServer::init() {
         snprintf(
             json,
             sizeof(json),
-            "{\"ok\":true,\"id\":\"0x%03X\",\"name\":\"%s\",\"response_id\":\"0x%03X\",\"tester_present\":true}",
+            "{\"ok\":true,\"id\":\"0x%03lX\",\"name\":\"%s\",\"response_id\":\"0x%03lX\",\"tester_present\":true}",
             moduleId,
             moduleName,
             moduleId + 8
@@ -1447,7 +1447,7 @@ void MainWebServer::init() {
     // ------------------------------------------------------------------------
     auto handleModuleExit = []() {
         if (settings.active_module_id != 0) {
-            Serial.printf("[WEB] POST /api/uds/module/exit -> Exiting ECU 0x%03X (%s)\n",
+            Serial.printf("[WEB] POST /api/uds/module/exit -> Exiting ECU 0x%03lX (%s)\n",
                           settings.active_module_id, settings.active_module_name);
         }
         if (abs_outputs_view_active || UdsHandler::isAbsOutputsPageActive()) {
@@ -1504,7 +1504,7 @@ void MainWebServer::init() {
             }
         }
 
-        Serial.printf("[WEB] POST /api/uds/read_did -> Target ECU: 0x%03X, DID: 0x%04X\n", target_id, did);
+        Serial.printf("[WEB] POST /api/uds/read_did -> Target ECU: 0x%03lX, DID: 0x%04X\n", target_id, did);
 
         // If requesting DID 0x0200 (Read Module Inputs) for ABS (0x7E1), BCM (0x7E2), or ECM (0x7E0), parse & broadcast via WebSocket
         if (did == HD_DID_ECM_LIVE_INPUTS) {
@@ -1562,7 +1562,7 @@ void MainWebServer::init() {
         snprintf(
             json,
             sizeof(json),
-            "{\"ok\":true,\"module_id\":\"0x%03X\",\"module_name\":\"%s\",\"did\":\"0x%04X\",\"got\":%s,\"value\":\"%s\"}",
+            "{\"ok\":true,\"module_id\":\"0x%03lX\",\"module_name\":\"%s\",\"did\":\"0x%04X\",\"got\":%s,\"value\":\"%s\"}",
             target_id,
             lookupModuleName(target_id),
             did,
@@ -1621,7 +1621,7 @@ void MainWebServer::init() {
             }
         }
 
-        Serial.printf("[WEB] POST /api/uds/ecu_info -> Reading all 4 DIDs from ECU 0x%03X\n", target_id);
+        Serial.printf("[WEB] POST /api/uds/ecu_info -> Reading all 4 DIDs from ECU 0x%03lX\n", target_id);
 
         char vin[48] = {0};
         char parts[48] = {0};
@@ -1655,7 +1655,7 @@ void MainWebServer::init() {
         snprintf(
             json,
             sizeof(json),
-            "{\"ok\":true,\"module_id\":\"0x%03X\",\"module_name\":\"%s\","
+            "{\"ok\":true,\"module_id\":\"0x%03lX\",\"module_name\":\"%s\","
             "\"vin\":\"%s\",\"parts_number\":\"%s\",\"calibration_id\":\"%s\",\"homologation_id\":\"%s\","
             "\"status\":{\"vin\":%s,\"parts\":%s,\"calibration\":%s,\"homologation\":%s}}",
             target_id,
@@ -1700,8 +1700,8 @@ void MainWebServer::init() {
             uint32_t moduleId = detectedModuleIds[i];
             char moduleIdHex[10];
             char responseIdHex[10];
-            snprintf(moduleIdHex, sizeof(moduleIdHex), "0x%03X", moduleId);
-            snprintf(responseIdHex, sizeof(responseIdHex), "0x%03X", moduleId + 8);
+            snprintf(moduleIdHex, sizeof(moduleIdHex), "0x%03lX", moduleId);
+            snprintf(responseIdHex, sizeof(responseIdHex), "0x%03lX", moduleId + 8);
 
             const char *acronym = "";
             String moduleDescriptionText = "";
@@ -1767,8 +1767,8 @@ void MainWebServer::init() {
 
             char moduleIdHex[10];
             char responseIdHex[10];
-            snprintf(moduleIdHex, sizeof(moduleIdHex), "0x%03X", moduleId);
-            snprintf(responseIdHex, sizeof(responseIdHex), "0x%03X", moduleId + 8);
+            snprintf(moduleIdHex, sizeof(moduleIdHex), "0x%03lX", moduleId);
+            snprintf(responseIdHex, sizeof(responseIdHex), "0x%03lX", moduleId + 8);
 
             const char *acronym = "";
             String moduleDescriptionText = "";
@@ -1815,13 +1815,13 @@ void MainWebServer::init() {
             }
         }
 
-        Serial.printf("[WEB] POST /api/uds/read_dtc -> Reading DTCs from ECU 0x%03X\n", target_id);
+        Serial.printf("[WEB] POST /api/uds/read_dtc -> Reading DTCs from ECU 0x%03lX\n", target_id);
 
         uint8_t count = 0;
         bool responded = UdsHandler::readDtcSynchronous(target_id, s_web_dtcs, WEB_MAX_DTCS, &count, 1200);
 
         char modHex[10];
-        snprintf(modHex, sizeof(modHex), "0x%03X", target_id);
+        snprintf(modHex, sizeof(modHex), "0x%03lX", target_id);
 
         if (!responded) {
             String json = "{\"ok\":false,\"no_reply\":true,\"module_id\":\"" + String(modHex) + "\",";
@@ -1863,12 +1863,12 @@ void MainWebServer::init() {
             }
         }
 
-        Serial.printf("[WEB] POST /api/uds/clear_dtc -> Clearing DTCs on ECU 0x%03X\n", target_id);
+        Serial.printf("[WEB] POST /api/uds/clear_dtc -> Clearing DTCs on ECU 0x%03lX\n", target_id);
 
         bool cleared = UdsHandler::clearDtcSynchronous(target_id, 1000);
 
         char modHex[10];
-        snprintf(modHex, sizeof(modHex), "0x%03X", target_id);
+        snprintf(modHex, sizeof(modHex), "0x%03lX", target_id);
 
         if (!cleared) {
             String json = "{\"ok\":false,\"no_reply\":true,\"module_id\":\"" + String(modHex) + "\",";
@@ -1882,7 +1882,7 @@ void MainWebServer::init() {
         snprintf(
             json,
             sizeof(json),
-            "{\"ok\":true,\"module_id\":\"0x%03X\",\"module_name\":\"%s\",\"cleared\":true,\"message\":\"Clear DTC command (Service 0x14) acknowledged by ECU.\"}",
+            "{\"ok\":true,\"module_id\":\"0x%03lX\",\"module_name\":\"%s\",\"cleared\":true,\"message\":\"Clear DTC command (Service 0x14) acknowledged by ECU.\"}",
             target_id,
             lookupModuleName(target_id)
         );
@@ -1940,7 +1940,7 @@ void MainWebServer::init() {
         }
 
         if (target_id == HD_ECU_ABS) {
-            Serial.printf("[WEB] /api/uds/inputs -> Querying ABS DID 0x0200 (ABS Live Sensor Inputs) from ECU 0x%03X\n", target_id);
+            Serial.printf("[WEB] /api/uds/inputs -> Querying ABS DID 0x0200 (ABS Live Sensor Inputs) from ECU 0x%03lX\n", target_id);
             bool got = UdsHandler::readAbsInputs0200Synchronous(target_id, s_web_abs_inputs, 650);
             last_live_stream_0200_ms = millis();
             if (got) {
@@ -1954,7 +1954,7 @@ void MainWebServer::init() {
             snprintf(
                 errAbs,
                 sizeof(errAbs),
-                "{\"ok\":false,\"no_reply\":true,\"type\":\"live_data\",\"module\":\"abs\",\"module_id\":\"0x%03X\",\"did\":\"0200\",\"error\":\"No ECU Response\"}",
+                "{\"ok\":false,\"no_reply\":true,\"type\":\"live_data\",\"module\":\"abs\",\"module_id\":\"0x%03lX\",\"did\":\"0200\",\"error\":\"No ECU Response\"}",
                 target_id
             );
             server.send(200, "application/json", errAbs);
@@ -1962,7 +1962,7 @@ void MainWebServer::init() {
         }
 
         if (target_id == HD_ECU_BCM) {
-            Serial.printf("[WEB] /api/uds/inputs -> Querying BCM DID 0x0200 (BCM Live Body & Security Inputs) from ECU 0x%03X\n", target_id);
+            Serial.printf("[WEB] /api/uds/inputs -> Querying BCM DID 0x0200 (BCM Live Body & Security Inputs) from ECU 0x%03lX\n", target_id);
             bool got = UdsHandler::readBcmInputs0200Synchronous(target_id, s_web_bcm_inputs, 650);
             last_live_stream_0200_ms = millis();
             if (got) {
@@ -1976,7 +1976,7 @@ void MainWebServer::init() {
             snprintf(
                 errBcm,
                 sizeof(errBcm),
-                "{\"ok\":false,\"no_reply\":true,\"type\":\"live_data\",\"module\":\"bcm\",\"module_id\":\"0x%03X\",\"did\":\"0200\",\"error\":\"No ECU Response\"}",
+                "{\"ok\":false,\"no_reply\":true,\"type\":\"live_data\",\"module\":\"bcm\",\"module_id\":\"0x%03lX\",\"did\":\"0200\",\"error\":\"No ECU Response\"}",
                 target_id
             );
             server.send(200, "application/json", errBcm);
@@ -1993,7 +1993,7 @@ void MainWebServer::init() {
             } else {
                 char errGen[256];
                 snprintf(errGen, sizeof(errGen),
-                    "{\"ok\":false,\"no_reply\":true,\"type\":\"live_data\",\"module\":\"%s\",\"module_id\":\"0x%03X\",\"did\":\"0200\",\"error\":\"No ECU Response\"}",
+                    "{\"ok\":false,\"no_reply\":true,\"type\":\"live_data\",\"module\":\"%s\",\"module_id\":\"0x%03lX\",\"did\":\"0200\",\"error\":\"No ECU Response\"}",
                     lookupModuleName(target_id), target_id);
                 server.send(200, "application/json", errGen);
             }
@@ -2001,12 +2001,12 @@ void MainWebServer::init() {
         }
 
         if (target_id != HD_ECU_ECM) {
-            Serial.printf("[WEB] /api/uds/inputs -> Module 0x%03X (%s) does not use ECM 0x0200 profile.\n", target_id, lookupModuleName(target_id));
+            Serial.printf("[WEB] /api/uds/inputs -> Module 0x%03lX (%s) does not use ECM 0x0200 profile.\n", target_id, lookupModuleName(target_id));
             char errOther[256];
             snprintf(
                 errOther,
                 sizeof(errOther),
-                "{\"ok\":false,\"no_reply\":true,\"type\":\"live_data\",\"module\":\"%s\",\"module_id\":\"0x%03X\",\"did\":\"0200\",\"error\":\"DID 0x0200 not supported on this module\"}",
+                "{\"ok\":false,\"no_reply\":true,\"type\":\"live_data\",\"module\":\"%s\",\"module_id\":\"0x%03lX\",\"did\":\"0200\",\"error\":\"DID 0x0200 not supported on this module\"}",
                 lookupModuleName(target_id),
                 target_id
             );
@@ -2014,7 +2014,7 @@ void MainWebServer::init() {
             return;
         }
 
-        Serial.printf("[WEB] /api/uds/inputs -> Querying ECM DID 0x0200 (41 Parameters) from ECU 0x%03X\n", target_id);
+        Serial.printf("[WEB] /api/uds/inputs -> Querying ECM DID 0x0200 (41 Parameters) from ECU 0x%03lX\n", target_id);
 
         bool got = UdsHandler::readEcmInputs0200Synchronous(target_id, s_web_ecm_inputs, 650);
         last_live_stream_0200_ms = millis();
@@ -2029,7 +2029,7 @@ void MainWebServer::init() {
         snprintf(
             errJson,
             sizeof(errJson),
-            "{\"ok\":false,\"no_reply\":true,\"type\":\"live_data\",\"module\":\"ecm\",\"module_id\":\"0x%03X\",\"did\":\"0200\",\"error\":\"No ECU Response\"}",
+            "{\"ok\":false,\"no_reply\":true,\"type\":\"live_data\",\"module\":\"ecm\",\"module_id\":\"0x%03lX\",\"did\":\"0200\",\"error\":\"No ECU Response\"}",
             target_id
         );
         server.send(200, "application/json", errJson);
@@ -2720,7 +2720,7 @@ void MainWebServer::init() {
         uint8_t b1[12], b2[12];
         uint8_t n1 = a1.length() ? bcmHexToBytes(a1.c_str(), b1, sizeof(b1)) : 0;
         uint8_t n2 = a2.length() ? bcmHexToBytes(a2.c_str(), b2, sizeof(b2)) : 0;
-        char buf[260];
+        char buf[480];   // two 24-hex serials + the escaped message
         if ((a1.length() && !n1) || (a2.length() && !n2) || (!a1.length() && !a2.length())) {
             snprintf(buf, sizeof(buf), "{\"ok\":false,\"msg\":\"serial must be an even number of hex digits (up to 12 bytes)\"}");
             server.send(200, "application/json", buf); return;
@@ -2743,7 +2743,7 @@ void MainWebServer::init() {
         bool w1 = false, w2 = false;
         // failMsg1/2 record WHICH step of the pass actually failed, so the response message can point at the
         // real cause instead of one generic line.
-        char failMsg1[96] = "", failMsg2[96] = "";
+        char failMsg1[200] = "", failMsg2[200] = "";   // long enough for the full FOB-range hints
         // One FOB-slot pass: clear/read-back flag, write serial, status, routine start, set/read-back flag,
         // activate THIS slot (activateBit), status, finalize flag. didHi/didLo select DID 0170 (FOB 1) or
         // DID 0173 (FOB 2); activateBit is 0x08 for FOB 1, 0x10 for FOB 2 (cumulative).
@@ -2792,7 +2792,7 @@ void MainWebServer::init() {
         bcmReadDidConfirmed(0x01, 0x73, s1, sizeof(s1), &c1);                       // read back FOB 2
         uint8_t def[2] = {0x10, 0x01}; UdsHandler::rawTransaction(HD_ECU_BCM, def, 2, r, 300);
         bool ok = (!n1 || w1) && (!n2 || w2);
-        char msg[160];
+        char msg[240];
         if (ok) {
             snprintf(msg, sizeof(msg), "New Key FOB was assigned");
         } else if (n1 && !w1 && failMsg1[0]) {
@@ -2802,7 +2802,7 @@ void MainWebServer::init() {
         } else {
             snprintf(msg, sizeof(msg), "Programming FOB failed - check the read-back value, FOB range, and that it is close to the motorcycle");
         }
-        char msgEsc[160]; jsonEscapeInto(msgEsc, sizeof(msgEsc), msg);
+        char msgEsc[260]; jsonEscapeInto(msgEsc, sizeof(msgEsc), msg);
         snprintf(buf, sizeof(buf),
                  "{\"ok\":%s,\"fob1\":\"%s\",\"fob2\":\"%s\",\"conf1\":%s,\"conf2\":%s,\"msg\":\"%s\"}",
                  ok ? "true" : "false", s0, s1, c0 ? "true" : "false", c1 ? "true" : "false", msgEsc);
@@ -2904,7 +2904,7 @@ void MainWebServer::init() {
         snprintf(
             json,
             sizeof(json),
-            "{\"ok\":true,\"operation\":\"Special Functions\",\"module_id\":\"0x%03X\",\"module_name\":\"%s\","
+            "{\"ok\":true,\"operation\":\"Special Functions\",\"module_id\":\"0x%03lX\",\"module_name\":\"%s\","
             "\"status\":\"Placeholder\",\"message\":\"Special Functions interface ready. HD key fob pairing, ABS brake bleed, and calibration routines will be integrated in future release.\"}",
             target_id,
             lookupModuleName(target_id)

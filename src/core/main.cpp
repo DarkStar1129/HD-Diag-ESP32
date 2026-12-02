@@ -224,7 +224,7 @@ void loadSettings() {
 
     preferences.end();
 
-    Serial.printf("[NVS] Loaded Profile: Node='%s' | PrefWiFi=%s | STA_SSID='%s' | AP_SSID='%s' | CAN=%u kbps | ChipType=%s | SafeBootFlag=%s\n",
+    Serial.printf("[NVS] Loaded Profile: Node='%s' | PrefWiFi=%s | STA_SSID='%s' | AP_SSID='%s' | CAN=%lu kbps | ChipType=%s | SafeBootFlag=%s\n",
                   settings.node_name,
                   settings.wifi_ap_mode ? "AP" : "STA",
                   settings.wifi_ssid,
@@ -497,7 +497,7 @@ void setup() {
     Serial.printf(" %s | Firmware v%s (Build #%s) | %s\n",
                   APP_NAME_STR, FIRMWARE_VERSION_STR, FIRMWARE_BUILD_NUM_STR, APP_COPYRIGHT_STR);
     Serial.println(" Dedicated HD UDS Diagnostic Service Tester (ISO 14229)");
-    Serial.printf(" MCU: %s Rev %d @ %u MHz | Flash: %u MB | Free Heap: %u B\n",
+    Serial.printf(" MCU: %s Rev %d @ %lu MHz | Flash: %lu MB | Free Heap: %lu B\n",
                   ESP.getChipModel(),
                   ESP.getChipRevision(),
                   ESP.getCpuFreqMHz(),

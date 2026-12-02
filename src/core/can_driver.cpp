@@ -156,7 +156,7 @@ bool CanDriver::init(uint32_t canBusBitrate) {
 
     driverInstalled = true;
     metrics.twai_state = 1; // RUNNING
-    Serial.printf("[CAN] TWAI Controller Started @ %u bps | TX=GPIO%d, RX=GPIO%d | RX_Queue=128, TX_Queue=64 | HW Filter: ON (0x7C0-0x7FF)\n",
+    Serial.printf("[CAN] TWAI Controller Started @ %lu bps | TX=GPIO%d, RX=GPIO%d | RX_Queue=128, TX_Queue=64 | HW Filter: ON (0x7C0-0x7FF)\n",
                   canBusBitrate, settings.can_tx_pin, settings.can_rx_pin);
     return true;
 }
@@ -216,7 +216,7 @@ bool CanDriver::transmit(uint32_t canIdentifier, bool isExtendedFrame, bool isRe
 
         transmitResult = twai_transmit(&outgoingCanMessage, transmitWaitTicks);
         if (transmitResult != ESP_OK && attemptIndex < 3) {
-            Serial.printf("[CAN] TX retry #%d for CAN ID 0x%03X (err=0x%X)...\n", attemptIndex + 1, canIdentifier, (unsigned int)transmitResult);
+            Serial.printf("[CAN] TX retry #%d for CAN ID 0x%03lX (err=0x%X)...\n", attemptIndex + 1, canIdentifier, (unsigned int)transmitResult);
             vTaskDelay(pdMS_TO_TICKS(10) > 0 ? pdMS_TO_TICKS(10) : 1);
         }
     }
@@ -236,7 +236,7 @@ bool CanDriver::transmit(uint32_t canIdentifier, bool isExtendedFrame, bool isRe
         return true;
     }
 
-    Serial.printf("[CAN] ERROR: TX failed for CAN ID 0x%03X after 4 attempts (err=0x%X).\n", canIdentifier, (unsigned int)transmitResult);
+    Serial.printf("[CAN] ERROR: TX failed for CAN ID 0x%03lX after 4 attempts (err=0x%X).\n", canIdentifier, (unsigned int)transmitResult);
     return false;
 }
 
@@ -285,7 +285,7 @@ size_t CanDriver::receiveBurst(twai_message_t *receivedFrameBuffer, size_t maxim
 }
 
 bool CanDriver::setHardwareFilter(bool enableHardwareFilter, uint32_t filterAcceptanceCode, uint32_t filterAcceptanceMask, bool isExtendedFrame) {
-    Serial.printf("[CAN] Reconfiguring SJA1000 HW Acceptance Filter: Enable=%s, Code=0x%X, Mask=0x%X\n",
+    Serial.printf("[CAN] Reconfiguring SJA1000 HW Acceptance Filter: Enable=%s, Code=0x%lX, Mask=0x%lX\n",
                   enableHardwareFilter ? "ON" : "OFF", filterAcceptanceCode, filterAcceptanceMask);
     // Stop every other user of the driver first: TX/recovery (canTxMutex) and RX (canRxMutex). Uninstalling
     // while another task is inside twai_transmit()/twai_receive() would free queues it is still using.
@@ -360,7 +360,7 @@ void CanDriver::checkAlertsAndRecover() {
     }
 
     if (twaiStatusInfo.state == TWAI_STATE_BUS_OFF) {
-        Serial.printf("[CAN] ALERT: TWAI Controller entered BUS-OFF (TX_Err=%u, RX_Err=%u)! Initiating recovery...\n",
+        Serial.printf("[CAN] ALERT: TWAI Controller entered BUS-OFF (TX_Err=%lu, RX_Err=%lu)! Initiating recovery...\n",
                       twaiStatusInfo.tx_error_counter, twaiStatusInfo.rx_error_counter);
         twai_initiate_recovery();
     } else if (twaiStatusInfo.state == TWAI_STATE_STOPPED) {
@@ -386,7 +386,7 @@ void CanDriver::serviceTransceiverPowerAndLed() {
         settings.tja_sleep_enable && settings.tja_sleep_timeout_sec > 0 && !metrics.tja_sleeping) {
         uint32_t secondsSinceLastActivity = (currentMillis - metrics.last_can_activity_ms) / 1000;
         if (secondsSinceLastActivity >= settings.tja_sleep_timeout_sec) {
-            Serial.printf("[TJA1043] No CAN activity for %u s. Entering Standby Sleep Mode.\n",
+            Serial.printf("[TJA1043] No CAN activity for %lu s. Entering Standby Sleep Mode.\n",
                           secondsSinceLastActivity);
             setTransceiverSleep(true);
         }

@@ -193,10 +193,10 @@ void SafeBoot::startRecoveryMode() {
         snprintf(
             jsonResponseBuffer,
             sizeof(jsonResponseBuffer),
-            "{\"node_name\":\"%s\",\"copyright\":\"%s\",\"safeboot_gpio\":%d,\"chip\":\"%s\",\"rev\":%d,\"cpu_mhz\":%u,\"uptime\":%lu,"
-            "\"flash\":%u,\"sketch_size\":%u,\"ota_slot_size\":%u,\"heap\":%u,\"mac\":\"%s\","
+            "{\"node_name\":\"%s\",\"copyright\":\"%s\",\"safeboot_gpio\":%d,\"chip\":\"%s\",\"rev\":%d,\"cpu_mhz\":%lu,\"uptime\":%lu,"
+            "\"flash\":%lu,\"sketch_size\":%lu,\"ota_slot_size\":%u,\"heap\":%lu,\"mac\":\"%s\","
             "\"ap_mode\":%s,\"wifi_mode\":\"%s\",\"ssid\":\"%s\",\"nvs_ssid\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,"
-            "\"can_bitrate\":%u,\"fw_version\":\"%s\",\"fw_build\":\"%s\"}",
+            "\"can_bitrate\":%lu,\"fw_version\":\"%s\",\"fw_build\":\"%s\"}",
             settings.node_name,
             APP_COPYRIGHT_STR,
             (int)SAFEBOOT_BUTTON_PIN,
