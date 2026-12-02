@@ -35,6 +35,8 @@
 #include <Arduino.h>
 #include <esp_timer.h>
 #include <esp_heap_caps.h>
+#include <esp_system.h>
+#include <esp_attr.h>
 #include <WiFi.h>
 #include <Preferences.h>
 #include <nvs_flash.h>
@@ -57,6 +59,39 @@ SET_LOOP_TASK_STACK_SIZE(16384);
 // only images containing this string are treated as ESP32-HD main apps. It is referenced in setup() so
 // the linker's --gc-sections never drops it. Keep in sync with OTA_MARKER_XOR in ota_helper.h.
 extern "C" __attribute__((used)) const char ESP32HD_MAIN_APP_IMAGE_MARKER[] = "@ESP32HD-MAIN-APP-IMAGE-V1";
+
+// ---------------------------------------------------------------------------
+// Crash-loop protection. The bootloader only falls back to safe boot for an INVALID image; an app that boots
+// and then keeps crashing would loop forever. These counters live in RTC memory, which survives panics and
+// watchdog resets (not power-off). After CRASH_LOOP_LIMIT abnormal resets in a row, each within
+// CRASH_LOOP_STABLE_MS of boot, the app hands over to the safe-boot firmware.
+// ---------------------------------------------------------------------------
+static const uint32_t CRASH_LOOP_MAGIC     = 0x48444352;   // "HDCR"
+static const uint32_t CRASH_LOOP_LIMIT     = 3;
+static const uint32_t CRASH_LOOP_STABLE_MS = 60000;
+RTC_NOINIT_ATTR static uint32_t s_crashLoopMagic;
+RTC_NOINIT_ATTR static uint32_t s_crashLoopCount;
+
+static bool checkCrashLoop() {
+    const esp_reset_reason_t reason = esp_reset_reason();
+    // Brownouts are excluded on purpose: cranking the engine can dip the supply, that is not a firmware fault.
+    const bool abnormal = (reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT ||
+                           reason == ESP_RST_TASK_WDT || reason == ESP_RST_WDT);
+    if (s_crashLoopMagic != CRASH_LOOP_MAGIC || reason == ESP_RST_POWERON) {
+        s_crashLoopMagic = CRASH_LOOP_MAGIC;
+        s_crashLoopCount = 0;
+    }
+    s_crashLoopCount = abnormal ? s_crashLoopCount + 1 : 0;
+    if (abnormal) {
+        Serial.printf("[BOOT] WARNING: previous run ended abnormally (reset reason %d) - %u in a row.\n",
+                      (int)reason, (unsigned)s_crashLoopCount);
+    }
+    if (s_crashLoopCount >= CRASH_LOOP_LIMIT) {
+        s_crashLoopCount = 0;
+        return true;
+    }
+    return false;
+}
 
 TesterSettings    settings;
 SystemMetrics     metrics = {};
@@ -326,6 +361,9 @@ void canDiagWorkerTask(void *pvParameters) {
 // damaged, prints the first bad block immediately - long before the crash - and logs per-task stack
 // headroom so a task that is running out of stack shows up too.
 // ---------------------------------------------------------------------------
+#ifndef HD_HEAP_INTEGRITY_CHECK
+#define HD_HEAP_INTEGRITY_CHECK 0
+#endif
 static const uint32_t HEALTH_CHECK_MS        = 5000;
 static const uint32_t STACK_WARN_BYTES       = 1024;   // warn threshold for our own tasks
 // The two FreeRTOS IDLE tasks have a small fixed stack (CONFIG_FREERTOS_IDLE_TASK_STACKSIZE, ~1536 B) and
@@ -344,13 +382,17 @@ static void logTaskStack(const char *taskName, TaskHandle_t taskHandle, bool for
 
 static void runHealthCheck() {
     static uint32_t checkCount = 0;
-    static bool heapCorruptionReported = false;
     const bool fullReport = (checkCount++ % HEALTH_REPORT_EVERY) == 0;
 
+#if HD_HEAP_INTEGRITY_CHECK
+    // Debug builds only (-DHD_HEAP_INTEGRITY_CHECK=1): walks every heap block, which takes milliseconds with the
+    // heap locked and adds jitter to CAN timing - too costly to run every 5 s in normal use.
+    static bool heapCorruptionReported = false;
     if (!heap_caps_check_integrity_all(true) && !heapCorruptionReported) {   // true = print details of the bad block
         heapCorruptionReported = true;
         Serial.println("[HEALTH] *** HEAP CORRUPTION DETECTED *** (details above) - note what you clicked just before this line");
     }
+#endif
     const uint32_t freeHeap = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const uint32_t minFreeHeap = (uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT);
     const uint32_t largestBlock = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
@@ -399,6 +441,8 @@ void systemSupervisorTask(void *pvParameters) {
             }
             buttonHoldStart = 0;
         }
+
+        if (s_crashLoopCount != 0 && millis() > CRASH_LOOP_STABLE_MS) s_crashLoopCount = 0;   // ran long enough
 
         static uint32_t lastHealthCheckMs = 0;
         if (millis() - lastHealthCheckMs >= HEALTH_CHECK_MS) { lastHealthCheckMs = millis(); runHealthCheck(); }
@@ -471,6 +515,12 @@ void setup() {
     loadSettings();
 
     // Check if Safe Boot was requested via NVS flag OR forced via GPIO 4 held LOW at power-up
+    if (checkCrashLoop()) {
+        Serial.printf("[BOOT] CRASH LOOP: %u abnormal resets in a row within %u s of boot - handing over to the "
+                      "safe-boot recovery firmware.\n", (unsigned)CRASH_LOOP_LIMIT, (unsigned)(CRASH_LOOP_STABLE_MS / 1000));
+        SafeBoot::enableAndReboot();
+        return;
+    }
     bool gpio4Forced = checkPowerUpGpio4ForceSafeBoot();
     if (settings.safeboot_requested || gpio4Forced) {
         Serial.printf("[BOOT] Safe Boot requested (%s) - handing off to the FACTORY recovery firmware\n",

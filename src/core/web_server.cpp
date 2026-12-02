@@ -103,6 +103,10 @@ static void jsonEscapeInto(char *destinationBuffer, size_t destinationCapacity, 
 static const size_t MAX_WS_CLIENTS = 4;
 static WiFiClient   wsClients[MAX_WS_CLIENTS];
 static bool         wsClientWasConnected[MAX_WS_CLIENTS] = {false, false, false, false};
+// Per-client receive buffer: frames are parsed only once they have fully arrived (TCP may split them anywhere).
+static const size_t  WS_RX_BUF_SIZE = 512;   // UI commands are < 200 B; anything bigger is a protocol violation
+static uint8_t       wsRxBuf[MAX_WS_CLIENTS][WS_RX_BUF_SIZE];
+static size_t        wsRxLen[MAX_WS_CLIENTS] = {0, 0, 0, 0};
 static volatile bool     live_stream_0200_enabled = false;
 static volatile uint32_t live_stream_0200_module  = HD_ECU_ECM;
 static volatile bool     s_any_ws_client          = false;   // refreshed by the web loop, read by the poller task
@@ -346,6 +350,26 @@ static const char *jsonValueAfterKey(const char *jsonText, const char *quotedKey
     return valuePosition;
 }
 
+// Copies the string value of "key" (e.g. "action") into out. Returns false if absent. Handles only the flat
+// {"k":"v",...} objects the web UI sends.
+static bool extractJsonString(const char *jsonText, const char *quotedKey, char *out, size_t outLen) {
+    if (outLen == 0) return false;
+    out[0] = '\0';
+    const char *keyPosition = strstr(jsonText, quotedKey);
+    if (keyPosition == nullptr) return false;
+    const char *p = keyPosition + strlen(quotedKey);
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != ':') return false;
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != '"') return false;
+    p++;
+    size_t n = 0;
+    while (*p && *p != '"' && n + 1 < outLen) out[n++] = *p++;
+    out[n] = '\0';
+    return *p == '"';
+}
+
 static bool extractJsonDidAndState(const char *jsonText, uint16_t &outDid, uint8_t &outState) {
     outDid   = HD_DID_ACT_FUEL_PUMP;
     outState = 1;
@@ -428,11 +452,20 @@ static void formatActuatorResponseJson(char *out, size_t outLen, const char *mod
 void MainWebServer::processWsActionJson(const char *messageBuffer) {
     if (messageBuffer == nullptr || messageBuffer[0] == '\0') return;
     noteOperatorAlive();   // any message from the UI proves the operator is still connected
-    if (strstr(messageBuffer, "\"heartbeat\"") != nullptr) return;
+
+    // Dispatch on the exact "action" (or "cmd") value - not on substrings anywhere in the message.
+    char action[40];
+    if (!extractJsonString(messageBuffer, "\"action\"", action, sizeof(action)) &&
+        !extractJsonString(messageBuffer, "\"cmd\"", action, sizeof(action))) {
+        Serial.println("[WS] Ignoring message without an action.");
+        return;
+    }
+    auto actionIs = [&action](const char *name) { return strcmp(action, name) == 0; };
+    if (actionIs("heartbeat")) return;
 
     // 1A. ABS UDS Service 0x2F Actuator Control (Target CAN ID: 0x7E1):
     //     {"action":"control_abs_output", "did":"0540", "state": 1}
-    if (strstr(messageBuffer, "control_abs_output") != nullptr) {
+    if (actionIs("control_abs_output")) {
         outputs_view_active     = true;
         abs_outputs_view_active = true;
         uint16_t did   = HD_DID_ACT_ABS_PUMP_MOTOR;
@@ -457,7 +490,7 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
     }
 
     // 1B. ABS Failsafe Cleanup: {"action":"cleanup_abs_outputs"}
-    if (strstr(messageBuffer, "cleanup_abs_outputs") != nullptr) {
+    if (actionIs("cleanup_abs_outputs")) {
         abs_outputs_view_active = false;
         outputs_view_active     = false;
         UdsHandler::cleanupAbsActuatorOutputs();
@@ -468,7 +501,7 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
     }
 
     // 1C. Enter ABS Outputs View Notification: {"action":"enter_abs_outputs"}
-    if (strstr(messageBuffer, "enter_abs_outputs") != nullptr) {
+    if (actionIs("enter_abs_outputs")) {
         outputs_view_active     = true;
         abs_outputs_view_active = true;
         settings.active_module_id = HD_ECU_ABS;
@@ -482,7 +515,7 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
     }
 
     // 1D. ECM UDS Service 0x2F Actuator Control: {"action":"control_output", "did":"0502", "state": 1}
-    if (strstr(messageBuffer, "control_output") != nullptr) {
+    if (actionIs("control_output")) {
         outputs_view_active = true;
         uint16_t did   = HD_DID_ACT_FUEL_PUMP;
         uint8_t  state = 1;
@@ -505,7 +538,7 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
     }
 
     // 2. Failsafe Cleanup: {"action":"cleanup_outputs"}
-    if (strstr(messageBuffer, "cleanup_outputs") != nullptr) {
+    if (actionIs("cleanup_outputs")) {
         outputs_view_active = false;
         uint32_t targetModuleId = (settings.active_module_id != 0) ? settings.active_module_id : HD_ECU_ECM;
         if (abs_outputs_view_active || targetModuleId == HD_ECU_ABS || UdsHandler::isAbsOutputsPageActive()) {
@@ -530,7 +563,7 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
     }
 
     // 3. Enter Outputs View Notification: {"action":"enter_outputs"}
-    if (strstr(messageBuffer, "enter_outputs") != nullptr) {
+    if (actionIs("enter_outputs")) {
         outputs_view_active = true;
         uint32_t targetModuleId = (settings.active_module_id != 0) ? settings.active_module_id : HD_ECU_ECM;
         last_voltage_check_ms = millis();
@@ -543,34 +576,23 @@ void MainWebServer::processWsActionJson(const char *messageBuffer) {
     }
 
     // 4. Live Stream DID 0x0200 Start / Stop (Supports ECM 0x7E0, ABS 0x7E1, and BCM 0x7E2)
-    if (strstr(messageBuffer, "start_stream") != nullptr || strstr(messageBuffer, "0200") != nullptr) {
-        if (strstr(messageBuffer, "\"abs\"") != nullptr || strstr(messageBuffer, "\"ABS\"") != nullptr || strstr(messageBuffer, "7E1") != nullptr) {
-            live_stream_0200_module = HD_ECU_ABS;
-        } else if (strstr(messageBuffer, "\"bcm\"") != nullptr || strstr(messageBuffer, "\"BCM\"") != nullptr || strstr(messageBuffer, "7E2") != nullptr) {
-            live_stream_0200_module = HD_ECU_BCM;
-        } else if (strstr(messageBuffer, "\"ecm\"") != nullptr || strstr(messageBuffer, "\"ECM\"") != nullptr || strstr(messageBuffer, "7E0") != nullptr) {
-            live_stream_0200_module = HD_ECU_ECM;
-        } else if (strstr(messageBuffer, "7D0") != nullptr) {
-            live_stream_0200_module = HD_ECU_SCM;
-        } else if (strstr(messageBuffer, "7E3") != nullptr) {
-            live_stream_0200_module = HD_ECU_LHC;
-        } else if (strstr(messageBuffer, "7E5") != nullptr) {
-            live_stream_0200_module = HD_ECU_RHC;
-        } else if (strstr(messageBuffer, "7E7") != nullptr) {
-            live_stream_0200_module = HD_ECU_EHCU;
-        } else if (strstr(messageBuffer, "7F2") != nullptr) {
-            live_stream_0200_module = HD_ECU_SPEEDO;
-        } else if (settings.active_module_id != 0) {
-            live_stream_0200_module = settings.active_module_id;
-        }
-        if (strstr(messageBuffer, "stop_stream") != nullptr) {
-            MainWebServer::setLiveStream0200(false);
-        } else {
-            MainWebServer::setLiveStream0200(true);
-        }
-    } else if (strstr(messageBuffer, "stop_stream") != nullptr) {
-        MainWebServer::setLiveStream0200(false);
+    if (actionIs("start_stream") || actionIs("stop_stream")) {
+        // Target module: "module":"abs|bcm|ecm" or "id":"0x7E1", else the active module.
+        char moduleText[12], idText[12];
+        extractJsonString(messageBuffer, "\"module\"", moduleText, sizeof(moduleText));
+        extractJsonString(messageBuffer, "\"id\"", idText, sizeof(idText));
+        const uint32_t idValue = idText[0] ? (uint32_t)strtoul(idText, nullptr, 16) : 0;
+        if (strcasecmp(moduleText, "abs") == 0)      live_stream_0200_module = HD_ECU_ABS;
+        else if (strcasecmp(moduleText, "bcm") == 0) live_stream_0200_module = HD_ECU_BCM;
+        else if (strcasecmp(moduleText, "ecm") == 0) live_stream_0200_module = HD_ECU_ECM;
+        else if (idValue == HD_ECU_ABS || idValue == HD_ECU_BCM || idValue == HD_ECU_ECM || idValue == HD_ECU_SCM ||
+                 idValue == HD_ECU_LHC || idValue == HD_ECU_RHC || idValue == HD_ECU_EHCU || idValue == HD_ECU_SPEEDO)
+            live_stream_0200_module = idValue;
+        else if (settings.active_module_id != 0)     live_stream_0200_module = settings.active_module_id;
+        MainWebServer::setLiveStream0200(actionIs("start_stream"));
+        return;
     }
+    Serial.printf("[WS] Unknown action '%s' ignored.\n", action);
 }
 
 // ----------------------------------------------------------------------------
@@ -626,11 +648,83 @@ static void serviceOperatorDeadman() {
                                    "\"message\":\"Lost contact with the web UI for 4 s - all outputs were returned to the ECUs.\"}");
 }
 
+// Reads what has arrived from one WebSocket client and handles every COMPLETE frame (RFC 6455). Partial frames
+// stay buffered until the rest arrives. Oversized, unmasked or fragmented client frames close the connection.
+static void closeWsClient(size_t clientIndex, const char *why) {
+    Serial.printf("[WS] Closing client %u: %s\n", (unsigned)clientIndex, why);
+    const uint8_t closeFrame[2] = {0x88, 0x00};
+    wsClients[clientIndex].write(closeFrame, 2);
+    wsClients[clientIndex].stop();
+    wsClientWasConnected[clientIndex] = false;
+    wsRxLen[clientIndex] = 0;
+    if (anyServiceSessionActive()) failsafeReleaseAll("WebSocket closed");
+}
+
+static void pumpWsClient(size_t clientIndex) {
+    WiFiClient &client = wsClients[clientIndex];
+    uint8_t *buf = wsRxBuf[clientIndex];
+    size_t &len = wsRxLen[clientIndex];
+
+    int avail = client.available();
+    if (avail > 0) {
+        size_t room = WS_RX_BUF_SIZE - len;
+        if (room == 0) { closeWsClient(clientIndex, "receive buffer overflow"); return; }
+        int got = client.read(buf + len, ((size_t)avail < room) ? (size_t)avail : room);
+        if (got > 0) len += (size_t)got;
+    }
+
+    while (len >= 2) {
+        const bool    fin     = (buf[0] & 0x80) != 0;
+        const uint8_t opcode  = buf[0] & 0x0F;
+        const bool    masked  = (buf[1] & 0x80) != 0;
+        size_t        payloadLen = buf[1] & 0x7F;
+        size_t        headerLen  = 2;
+        if (payloadLen == 126) {
+            if (len < 4) return;                                   // extended length not here yet
+            payloadLen = ((size_t)buf[2] << 8) | buf[3];
+            headerLen  = 4;
+        } else if (payloadLen == 127) {
+            closeWsClient(clientIndex, "64-bit frame length not supported"); return;
+        }
+        if (!masked) { closeWsClient(clientIndex, "unmasked client frame"); return; }
+        headerLen += 4;                                            // masking key
+        if (headerLen + payloadLen > WS_RX_BUF_SIZE) { closeWsClient(clientIndex, "frame too large"); return; }
+        if (len < headerLen + payloadLen) return;                  // wait for the rest of the frame
+
+        const uint8_t *maskKey = buf + headerLen - 4;
+        uint8_t *payload = buf + headerLen;
+        for (size_t i = 0; i < payloadLen; i++) payload[i] ^= maskKey[i % 4];
+
+        if (!fin || opcode == 0x00) {
+            closeWsClient(clientIndex, "fragmented frames not supported"); return;
+        }
+        if (opcode == 0x08) {                                      // Close
+            closeWsClient(clientIndex, "closed by the client"); return;
+        } else if (opcode == 0x09) {                               // Ping -> Pong with the same payload
+            if (payloadLen <= 125) {
+                uint8_t pongHeader[2] = {0x8A, (uint8_t)payloadLen};
+                client.write(pongHeader, 2);
+                if (payloadLen) client.write(payload, payloadLen);
+            }
+        } else if (opcode == 0x01) {                               // Text command from the web UI
+            char message[WS_RX_BUF_SIZE];
+            memcpy(message, payload, payloadLen);
+            message[payloadLen] = '\0';
+            MainWebServer::processWsActionJson(message);
+        }                                                          // 0x0A Pong and binary frames: ignored
+
+        const size_t consumed = headerLen + payloadLen;
+        memmove(buf, buf + consumed, len - consumed);
+        len -= consumed;
+    }
+}
+
 static void serviceWsClients() {
     for (size_t clientIndex = 0; clientIndex < MAX_WS_CLIENTS; clientIndex++) {
         bool currentlyConnected = (wsClients[clientIndex] && wsClients[clientIndex].connected());
         if (!currentlyConnected && wsClientWasConnected[clientIndex]) {
             wsClientWasConnected[clientIndex] = false;
+            wsRxLen[clientIndex] = 0;
             Serial.println("[WS] WebSocket client disconnected.");
             // Failsafe: the operator's WebSocket dropped while something was running -> return control to the
             // ECUs (ReturnControlToECU + Default Session 02 10 01 + stop TesterPresent).
@@ -639,41 +733,7 @@ static void serviceWsClients() {
 
         if (currentlyConnected) {
             wsClientWasConnected[clientIndex] = true;
-            while (wsClients[clientIndex].available() >= 2) {
-                uint8_t frameFirstByte = wsClients[clientIndex].read();
-                uint8_t frameSecondByte = wsClients[clientIndex].read();
-                uint8_t opcode = frameFirstByte & 0x0F;
-                bool masked = (frameSecondByte & 0x80) != 0;
-                uint64_t framePayloadLength = frameSecondByte & 0x7F;
-
-                if (framePayloadLength == 126 && wsClients[clientIndex].available() >= 2) {
-                    framePayloadLength = ((uint16_t)wsClients[clientIndex].read() << 8) | wsClients[clientIndex].read();
-                }
-                uint8_t maskKey[4] = {0, 0, 0, 0};
-                if (masked) {
-                    for (int maskByteIndex = 0; maskByteIndex < 4 && wsClients[clientIndex].available(); maskByteIndex++) {
-                        maskKey[maskByteIndex] = wsClients[clientIndex].read();
-                    }
-                }
-                char messageBuffer[224] = {0};
-                for (size_t payloadByteIndex = 0; payloadByteIndex < framePayloadLength && wsClients[clientIndex].available(); payloadByteIndex++) {
-                    uint8_t decodedByte = wsClients[clientIndex].read();
-                    if (masked) decodedByte ^= maskKey[payloadByteIndex % 4];
-                    if (payloadByteIndex < sizeof(messageBuffer) - 1) messageBuffer[payloadByteIndex] = (char)decodedByte;
-                }
-
-                if (opcode == 0x08) { // Connection Close
-                    wsClients[clientIndex].stop();
-                    wsClientWasConnected[clientIndex] = false;
-                    if (anyServiceSessionActive()) failsafeReleaseAll("WebSocket closed by the client");
-                    break;
-                } else if (opcode == 0x09) { // Ping -> Pong
-                    uint8_t pongFrame[2] = {0x8A, 0x00};
-                    wsClients[clientIndex].write(pongFrame, 2);
-                } else if (opcode == 0x01) { // Text Command from Web UI
-                    MainWebServer::processWsActionJson(messageBuffer);
-                }
-            }
+            pumpWsClient(clientIndex);
         }
     }
 }
@@ -1213,6 +1273,7 @@ void MainWebServer::init() {
                 if (!wsClients[i] || !wsClients[i].connected()) {
                     wsClients[i] = client;
                     wsClientWasConnected[i] = true;
+                    wsRxLen[i] = 0;
                     stored = true;
                     break;
                 }
@@ -1221,6 +1282,7 @@ void MainWebServer::init() {
                 wsClients[0].stop();
                 wsClients[0] = client;
                 wsClientWasConnected[0] = true;
+                wsRxLen[0] = 0;
             }
             Serial.println("[WS] Client connected to /ws telemetry stream.");
         }
