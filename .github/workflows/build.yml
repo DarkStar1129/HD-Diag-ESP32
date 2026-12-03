@@ -36,7 +36,7 @@ jobs:
           echo "marker occurrences: $count"
           if [ "${{ matrix.env }}" = "esp32_hd" ]; then [ "$count" -ge 1 ]; else [ "$count" -eq 0 ]; fi
       - name: Upload firmware
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: firmware-${{ matrix.env }}
           path: .pio/build/${{ matrix.env }}/firmware.bin
