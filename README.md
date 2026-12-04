@@ -21,7 +21,7 @@ Factory and aftermarket HD scan tools are expensive, licensed, and closed. HD-Di
 | Area | What it does |
 |---|---|
 | **Module scan** | Auto-detects every responding module on the bus (0x7DF broadcast) and shows live DTC counts per module |
-| **DTCs** | Read and clear diagnostic trouble codes per module, plus a fully offline **1,685-code lookup database** — no internet needed at the bike |
+| **DTCs** | Read and clear diagnostic trouble codes per module, plus a fully offline **1,695-code lookup database** — no internet needed at the bike |
 | **ECU identification** | VIN, calibration ID, part numbers, homologation ID, serial number — decoded per module, with VIN-based vehicle info (model, engine, year) |
 | **Live data** | Real-time module inputs — up to 41 live parameters on the ECM alone (sensors, switches, session/security state) |
 | **Actuator tests** | Command outputs directly — fans, relays, fuel pump, lamps — for bench and functional testing |
@@ -121,6 +121,17 @@ These transceivers run on 5 V and their RXD output swings to 5 V, but ESP32 pins
 
 This is the bike's own native 6-pin connector (not an OBD-II port) — usually a black weatherproof plug tucked under the seat or side cover, near the battery. This is where you tap into the HS-CAN bus with the CAN transceiver above.
 
+| Pin | Signal | Confirmed on a real bike |
+|---|---|---|
+| 1 | CAN High | Yes - 2017 Sportster XL1200X (Forty-Eight) |
+| 2 | Ground | Not yet |
+| 3 | CAN Low | Yes - 2017 Sportster XL1200X (Forty-Eight) |
+| 4 | Not used / reserved | - |
+| 5 | Battery +12 V | Not yet |
+| 6 | Not used / reserved | - |
+
+The CAN pins were independently confirmed by the [Harley-Davidson-CAN-Bus](https://github.com/earnaz/Harley-Davidson-CAN-Bus) project on a 2017 XL1200X. If you check the pinout on your bike, please report the model and year with the *Tested on my bike* issue template so this table can grow.
+
 **Mating connector:** the diagnostic connector is a Deutsch DT-series 6-pin connector. Buy the *opposite half* of what is on your bike: a DT04-6P (pins) mates with a DT06-6S (sockets) and vice versa, plus the matching wedge lock (W6P for DT04, W6S for DT06) and size-16 contacts. Ready-made "Harley 6-pin diagnostic" pigtails are also sold online and save you the crimping.
 
 **Verify before building a cable**: pin numbering, wire colors, and connector shell style can vary by model/year. Cross-check against your bike's own wiring diagram, or probe the connector with a multimeter/scope (CAN H and L sit around 2.5 V idle, moving in opposite directions when there's bus traffic) before wiring it up.
@@ -193,7 +204,7 @@ Every action in the web UI (and in the safe-boot recovery portal) requires a log
 
 Actively developed. The UDS/CAN transport layer, module scanning, DTC read/clear, live data, actuator tests, ECU identification, and the ABS guided-bleed and BCM security procedures are implemented and working against real hardware. Contributions — new module coverage, additional special functions, bug reports from real bikes — are welcome.
 
-Currently only CAN/UDS (ISO 14229 over ISO 15765-2) is implemented. **J1850 VPW** support, using a simple hardware interface, is coming very soon, to cover older HD modules that predate the CAN bus. **ECM map read/write for ECU tuning** is also planned for a future release.
+Currently only CAN/UDS (ISO 14229 over ISO 15765-2) is implemented. Two features are researched but **on hold until there is hardware and a bike to test with**: a passive *live bike data* mode (broadcast CAN viewer, logger, gauges, RealDash bridge) and **J1850 VPW** support for older bikes that predate the CAN bus. The research notes are in [`docs/research/`](docs/research/). **ECM map read/write for ECU tuning** remains a possible future feature; it can brick an ECM, so it needs a recovery plan and bench testing first.
 
 ## Safety
 

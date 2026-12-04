@@ -29,7 +29,7 @@ void registerToolRoutes() {
                  settings.units_mph ? "true" : "false");
         server.send(200, "application/json", buf);
     });
-    // DTC reference lookup: GET /api/dtc/lookup?code=P0107 -> { code, desc } from the 1,685-code DTC database.
+    // DTC reference lookup: GET /api/dtc/lookup?code=P0107 -> { code, desc } from the 1,695-code DTC database.
     onApi("/api/dtc/lookup", HTTP_GET, []() {
         String code = server.arg("code");
         code.trim(); code.toUpperCase();

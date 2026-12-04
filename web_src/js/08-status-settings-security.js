@@ -297,7 +297,7 @@ function handleDevTestToggle() {
     .then(r => r.json()).then(f => applyDevTestFlag(!!f.devtest_enabled)).catch(() => {});
 }
 
-// ---- DTC reference lookup (offline, 1,685-code English database) ----
+// ---- DTC reference lookup (offline, 1,695-code English database) ----
 function dtcRefLookup() {
   const inEl = document.getElementById('dtc-ref-code');
   const outEl = document.getElementById('dtc-ref-result');
