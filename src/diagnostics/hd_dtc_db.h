@@ -10,7 +10,9 @@
  * ...1021 -> C1021, etc. Name and detail lines are joined with " - ".
  * Verified against known codes
  * (P0107=MAP, P0031=O2 heater, C1021=ABS wheel speed, U0100=Lost Comm w/ ECM).
- * Totals   : 1685 codes.  P=641 C=415 B=468 U=161
+ * Totals   : 1695 codes.  P=651 C=415 B=468 U=161
+ * The 10 codes marked "from HarleyDroid" come from the HarleyDroid project's code list
+ * (https://github.com/stelian42/HarleyDroid, GPL-3.0, (c) 2010-2012 Stelian Pop).
  * ==========================================================================
  */
 #pragma once
@@ -179,6 +181,7 @@ static const HDDtcDef HD_DTC_DATABASE[] PROGMEM = {
     { "P0605", "ECU error - Program memory" },
     { "P0606", "Microprocessor - Error" },
     { "P0607", "ECM/PCM A/D Converter - Error" },
+    { "P0608", "VSS Control Module Fail" },   // from HarleyDroid (J1850-era code list)
     { "P0611", "Control Module Input Power \"A\" - Circuit Short To Ground" },
     { "P0612", "Run/Stop Switch Input - Circuit Short To Battery" },
     { "P0613", "Control Module Input Power \"A\" - Circuit Open" },
@@ -186,6 +189,8 @@ static const HDDtcDef HD_DTC_DATABASE[] PROGMEM = {
     { "P0616", "Starter Relay Circuit Low" },
     { "P0617", "Starter Relay Circuit High" },
     { "P0620", "Charging System Voltage - Malfunction" },
+    { "P0628", "Fuel Pump Short to Ground" },   // from HarleyDroid (J1850-era code list)
+    { "P0629", "Fuel Pump Open/Short to Vbat" },   // from HarleyDroid (J1850-era code list)
     { "P0641", "Reference voltage 5V - circuit 1 - Out of range" },
     { "P0642", "PMC-NAD Mirroring Fault" },
     { "P0647", "Control Module Processor - Watchdog / Safety 'C' Failure" },
@@ -285,6 +290,7 @@ static const HDDtcDef HD_DTC_DATABASE[] PROGMEM = {
     { "P1100", "Software Incompatibility With Drive Motor Control Module" },
     { "P1107", "MAP Sensor Low But In Range" },
     { "P1109", "ECM Ride Mode - Component Error" },
+    { "P1110", "Active Intake Circuit Low" },   // from HarleyDroid (J1850-era code list)
     { "P1111", "EV Battery High Side Contactor Control - Circuit Short To Gr..." },
     { "P1112", "EV Battery High Side Contactor Control - Circuit Short To Ba..." },
     { "P1113", "Battery Charging System Negative Contactor \"A\" Control Cir..." },
@@ -293,6 +299,8 @@ static const HDDtcDef HD_DTC_DATABASE[] PROGMEM = {
     { "P1141", "GSP Internal Fault: Application Verification (CRC) - General..." },
     { "P1151", "Bank Angle Sensor Low" },
     { "P1152", "Bank Angle Sensor High/Open" },
+    { "P1154", "Clutch Position Sensor Circuit Low" },   // from HarleyDroid (J1850-era code list)
+    { "P1155", "Neutral Switch Input Circuit Low" },   // from HarleyDroid (J1850-era code list)
     { "P1156", "ECM/VSC Ride Mode Configuration Invalid" },
     { "P1157", "Internal Fault: Application Verification - Invalid / Incompa..." },
     { "P1162", "ECM/VSC Ride Mode Signal Compare Failure" },
@@ -335,6 +343,8 @@ static const HDDtcDef HD_DTC_DATABASE[] PROGMEM = {
     { "P141C", "EV Battery Pack Voltage Sense (HV Bus) - Circuit Voltage Out..." },
     { "P1447", "INST Internal Fault" },
     { "P1464", "Front Stroke Position (+) Signal Plausibility Failure" },
+    { "P1470", "Active Muffler Valve Stuck Open" },   // from HarleyDroid (J1850-era code list)
+    { "P1471", "Active Muffler Valve Stuck Closed" },   // from HarleyDroid (J1850-era code list)
     { "P1472", "Exhaust Position Sensor Low / Shorted" },
     { "P1473", "Exhaust Position Sensor High / Open" },
     { "P1475", "Exhaust gas recirculation valve position - Error" },
@@ -347,6 +357,7 @@ static const HDDtcDef HD_DTC_DATABASE[] PROGMEM = {
     { "P1500", "Gear shift position circuit A range/performance" },
     { "P1501", "Hybrid / EV Battery Contactor Control - General Electrical F..." },
     { "P1502", "Jiffy stand sensor - Short circuit to plus" },
+    { "P1503", "Transition to SS down at vehicle speed" },   // from HarleyDroid (J1850-era code list)
     { "P1505", "Power Limit Violation" },
     { "P1509", "Suspension Ride Mode Component Failure" },
     { "P1510", "Commanded Throttle Actuator Control - Limited dynamics" },
@@ -365,6 +376,7 @@ static const HDDtcDef HD_DTC_DATABASE[] PROGMEM = {
     { "P159A", "Suspension Ride Mode Change Not Allowed or System Operating..." },
     { "P159E", "LHCM Left Button Stuck" },
     { "P1600", "Replace Hybrid/EV Battery Disconnect Unit - Fast Charging Co..." },
+    { "P1601", "Aux Relay Driver Circuit Fault" },   // from HarleyDroid (J1850-era code list)
     { "P1608", "Loss of Continuous Battery" },
     { "P1611", "Fuel Pump Circuit Shorted to Ground" },
     { "P1612", "Rear Stroke Position + - Circuit Short To Battery" },

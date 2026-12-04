@@ -21,7 +21,7 @@ Factory and aftermarket HD scan tools are expensive, licensed, and closed. HD-Di
 | Area | What it does |
 |---|---|
 | **Module scan** | Auto-detects every responding module on the bus (0x7DF broadcast) and shows live DTC counts per module |
-| **DTCs** | Read and clear diagnostic trouble codes per module, plus a fully offline **1,685-code lookup database** — no internet needed at the bike |
+| **DTCs** | Read and clear diagnostic trouble codes per module, plus a fully offline **1,695-code lookup database** — no internet needed at the bike |
 | **ECU identification** | VIN, calibration ID, part numbers, homologation ID, serial number — decoded per module, with VIN-based vehicle info (model, engine, year) |
 | **Live data** | Real-time module inputs — up to 41 live parameters on the ECM alone (sensors, switches, session/security state) |
 | **Actuator tests** | Command outputs directly — fans, relays, fuel pump, lamps — for bench and functional testing |
