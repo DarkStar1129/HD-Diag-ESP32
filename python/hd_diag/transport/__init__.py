@@ -6,9 +6,10 @@ Every adapter implements the same small interface (Transport): send one diagnost
 receive its replies. Implementations:
     PyCanTransport - any python-can interface (CANable / candleLight "gs_usb", "slcan", SocketCAN, "virtual")
                      with ISO-TP done in Python (can-isotp).
-    (Phase 1)       STN / ELM327 adapters such as the OBDLink EX, over a USB serial port.
+    StnTransport   - STN / ELM327 adapters such as the OBDLink EX, over a USB serial port.
 """
 from .base import Transport, TransportError
 from .pycan import PyCanTransport
+from .stn import AdapterInfo, StnTransport
 
-__all__ = ["Transport", "TransportError", "PyCanTransport"]
+__all__ = ["Transport", "TransportError", "PyCanTransport", "StnTransport", "AdapterInfo"]

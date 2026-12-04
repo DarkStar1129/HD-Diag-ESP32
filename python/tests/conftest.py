@@ -4,7 +4,7 @@ import uuid
 
 import pytest
 
-from hd_diag.sim import SimBus, SimEcm
+from hd_diag.sim import SimBus, SimEcm, default_bike
 from hd_diag.transport import PyCanTransport
 from hd_diag.uds import UdsClient
 
@@ -23,5 +23,20 @@ def sim_ecm(channel):
 
 @pytest.fixture
 def client(channel, sim_ecm):
+    with PyCanTransport(interface="virtual", channel=channel) as transport:
+        yield UdsClient(transport, timeout=0.5, pending_timeout=2.0)
+
+
+@pytest.fixture
+def bike(channel):
+    """The whole simulated bike: ECM, ABS, BCM, speedometer, security module."""
+    with SimBus(interface="virtual", channel=channel) as sim:
+        for module in default_bike():
+            sim.add(module)
+        yield {m.module.name: m for m in sim.modules}
+
+
+@pytest.fixture
+def bike_client(channel, bike):
     with PyCanTransport(interface="virtual", channel=channel) as transport:
         yield UdsClient(transport, timeout=0.5, pending_timeout=2.0)

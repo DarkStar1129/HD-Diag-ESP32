@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hd-diag"
-version = "0.1.0"
+version = "0.2.0"
 description = "HD-Diag-ESP32 for a laptop: Harley-Davidson UDS-over-CAN diagnostics in Python"
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -12,13 +12,15 @@ requires-python = ">=3.10"
 dependencies = [
     "python-can>=4.4,<5",
     "can-isotp>=2.0,<3",
+    "pyserial>=3.5",        # OBDLink EX / STN adapters, CANable with slcan firmware
 ]
 
 [project.optional-dependencies]
+canable = ["gs_usb>=0.3"]   # CANable with candleLight firmware (python-can "gs_usb" interface; needs libusb)
 dev = ["pytest>=8"]
 
 [project.scripts]
-hd-diag = "hd_diag.__main__:main"
+hd-diag = "hd_diag.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["hd_diag*"]
