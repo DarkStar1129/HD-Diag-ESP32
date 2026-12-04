@@ -21,45 +21,22 @@ from . import __version__, tables
 from .dtc import DtcRecord, lookup_description
 from .ecu_info import read_ecu_info, read_vehicle
 from .scan import scan
-from .transport import PyCanTransport, StnTransport, TransportError
+from .connection import ADAPTER_KEYS, open_connection
+from .transport import PyCanTransport, TransportError
 from .uds import SESSION_EXTENDED, UdsClient, UdsError
-
-ADAPTERS = ("sim", "canable", "slcan", "socketcan", "obdlink")
 
 
 # ---- adapter handling -----------------------------------------------------------------------------------------
 @contextlib.contextmanager
 def open_client(args):
-    """Yield a UdsClient for the chosen adapter (and keep a simulated bike running for --adapter sim)."""
-    with contextlib.ExitStack() as stack:
-        if args.adapter == "sim":
-            from .sim import SimBus, default_bike
-            channel = f"hd-cli-{uuid.uuid4().hex[:8]}"
-            sim = stack.enter_context(SimBus(interface="virtual", channel=channel))
-            for module in default_bike():
-                sim.add(module)
-            transport = stack.enter_context(PyCanTransport(interface="virtual", channel=channel))
-        elif args.adapter == "canable":
-            transport = stack.enter_context(PyCanTransport(interface="gs_usb", channel=args.channel or 0,
-                                                           bitrate=args.bitrate))
-        elif args.adapter == "slcan":
-            transport = stack.enter_context(PyCanTransport(interface="slcan", channel=_need_port(args),
-                                                           bitrate=args.bitrate))
-        elif args.adapter == "socketcan":
-            transport = stack.enter_context(PyCanTransport(interface="socketcan", channel=args.channel or "can0",
-                                                           bitrate=None))
-        elif args.adapter == "obdlink":
-            transport = stack.enter_context(StnTransport(port=_need_port(args), baudrate=args.baud,
-                                                         log_path=args.serial_log))
-        else:
-            raise SystemExit(f"unknown adapter {args.adapter!r}")
-        yield UdsClient(transport)
-
-
-def _need_port(args) -> str:
-    if not args.port:
-        raise SystemExit(f"--adapter {args.adapter} needs --port (e.g. COM5 on Windows, /dev/ttyACM0 on Linux)")
-    return args.port
+    """Yield a UdsClient for the chosen adapter (the simulated bike runs while the client is open)."""
+    try:
+        conn = open_connection(args.adapter, port=args.port, channel=args.channel, bitrate=args.bitrate,
+                               baud=args.baud, serial_log=args.serial_log)
+    except ValueError as exc:
+        raise SystemExit(f"--adapter {args.adapter}: {exc} - pass it with --port")
+    with conn:
+        yield conn.client
 
 
 def _module(name: str) -> tables.Module:
@@ -237,7 +214,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="hd-diag", description="HD-Diag-ESP32 for a laptop - read-only diagnostics "
                                 "for 2014+ Harley-Davidson CAN bikes (bike on a stand, ignition on).")
     p.add_argument("--version", action="version", version=f"hd-diag {__version__}")
-    p.add_argument("--adapter", choices=ADAPTERS, default="sim",
+    p.add_argument("--adapter", choices=ADAPTER_KEYS, default="sim",
                    help="sim = simulated bike (default); canable = CANable PRO, candleLight firmware (gs_usb); "
                         "slcan = CANable with slcan firmware; socketcan = Linux can0; obdlink = OBDLink EX")
     p.add_argument("--port", help="serial port for slcan / obdlink, e.g. COM5 or /dev/ttyACM0")
