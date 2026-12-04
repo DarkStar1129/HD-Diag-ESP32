@@ -12,6 +12,7 @@ script, and the Python app picks it up. CI runs it with --check to make sure the
 Reads:  src/core/config.h              -> modules.json  (module CAN IDs, UDS service IDs, well-known DIDs)
         src/diagnostics/hd_dtc_db.h    -> dtc_db.json   (offline DTC descriptions)
         src/diagnostics/ecu_info_data.h -> ecu_info.json (ECU identification items per module)
+        src/diagnostics/vin_data.h     -> vin.json      (VIN pattern table for the VIN decoder)
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ REPO = Path(__file__).resolve().parents[2]
 CONFIG_H = REPO / "src" / "core" / "config.h"
 DTC_DB_H = REPO / "src" / "diagnostics" / "hd_dtc_db.h"
 ECU_INFO_H = REPO / "src" / "diagnostics" / "ecu_info_data.h"
+VIN_DATA_H = REPO / "src" / "diagnostics" / "vin_data.h"
 OUT_DIR = REPO / "python" / "hd_diag" / "data"
 
 # "Engine Control Module" style names for the module list (the firmware comments carry them).
@@ -126,7 +128,27 @@ def parse_ecu_info(text: str) -> dict:
     return {"_source": "src/diagnostics/ecu_info_data.h", "enums": enums, "modules": modules}
 
 
+def parse_vin_data(text: str) -> dict:
+    def string_list(name: str) -> list[str]:
+        body = re.search(r"static const char\* const " + name + r"\[\] = \{(.*?)\};", text).group(1)
+        return [_c_string(s) for s in re.findall(_STR, body)]
+
+    entries = re.findall(r"\{\{'(.)','(.)','(.)','(.)','(.)','(.)','(.)'\},(\d+),(\d+),(\d+),(\d+)\}", text)
+    declared = int(re.search(r"#define VIN_TABLE_COUNT (\d+)", text).group(1))
+    if len(entries) != declared:
+        raise SystemExit(f"gen_tables: parsed {len(entries)} VIN entries, header declares {declared}")
+    table = [["".join(e[:7]), int(e[7]), int(e[8]), int(e[9]), int(e[10])] for e in entries]
+    return {"_source": "src/diagnostics/vin_data.h",
+            "_format": "table rows: [pattern of VIN chars 1,2,3,5,6,7,10 ('#' = any), manufacturer, family, engine, type]",
+            "manufacturers": string_list("VIN_MAN"), "families": string_list("VIN_FAM"),
+            "engines": string_list("VIN_ENG"), "types": string_list("VIN_TYP"), "table": table}
+
+
 def render(data: dict) -> str:
+    if "table" in data:   # VIN table: one compact row per line keeps the file readable and diffs small
+        head = {k: v for k, v in data.items() if k != "table"}
+        rows = ",\n".join("  " + json.dumps(row, separators=(",", ":")) for row in data["table"])
+        return json.dumps(head, indent=1, ensure_ascii=False)[:-2] + ',\n "table": [\n' + rows + "\n ]\n}\n"
     return json.dumps(data, indent=1, ensure_ascii=False) + "\n"
 
 
@@ -139,6 +161,7 @@ def main() -> int:
         "modules.json": parse_config(CONFIG_H.read_text(encoding="utf-8")),
         "dtc_db.json": parse_dtc_db(DTC_DB_H.read_text(encoding="utf-8")),
         "ecu_info.json": parse_ecu_info(ECU_INFO_H.read_text(encoding="utf-8")),
+        "vin.json": parse_vin_data(VIN_DATA_H.read_text(encoding="utf-8")),
     }
     stale = []
     for filename, data in outputs.items():

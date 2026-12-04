@@ -4,7 +4,7 @@
 import pytest
 
 from hd_diag import tables
-from hd_diag.sim.ecm import SIM_PART_NUMBER, SIM_VIN
+from hd_diag.sim.presets import SIM_ECM_PART_NUMBER, SIM_VIN
 from hd_diag.uds import NegativeResponse, NoResponse, SESSION_EXTENDED
 
 ECM = tables.module("ECM")
@@ -21,7 +21,7 @@ def test_read_did_multi_frame_after_response_pending(client):
     # 17-byte VIN -> 20-byte reply -> ISO-TP First Frame + Consecutive Frames; the sim says "pending" first.
     assert client.read_did(ECM, 0xF1EF) == SIM_VIN
     assert client.read_did(ECM, 0xF1F5) == b"\x00\x2A"          # 5-byte reply -> single frame
-    assert client.read_did(ECM, 0xF1EA) == SIM_PART_NUMBER
+    assert client.read_did(ECM, 0xF1EA) == SIM_ECM_PART_NUMBER
 
 
 def test_unknown_did_is_a_negative_response(client):

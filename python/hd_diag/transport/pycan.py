@@ -6,7 +6,7 @@ Examples:
     PyCanTransport(interface="virtual", channel="hd-sim")               # simulator / tests, no hardware
     PyCanTransport(interface="gs_usb", channel=0, bitrate=500_000)      # CANable PRO with candleLight firmware
     PyCanTransport(interface="slcan", channel="COM5", bitrate=500_000)  # CANable with slcan firmware (Windows)
-    PyCanTransport(interface="socketcan", channel="can0")               # Linux SocketCAN (bitrate set with `ip link`)
+    PyCanTransport(interface="socketcan", channel="can0", bitrate=None) # Linux SocketCAN (bitrate set with `ip link`)
 """
 from __future__ import annotations
 
@@ -32,10 +32,14 @@ ISOTP_PARAMS = {
 
 
 class PyCanTransport(Transport):
-    def __init__(self, interface: str, channel, bitrate: int = 500_000, bus: can.BusABC | None = None, **bus_kwargs):
-        """Open a python-can bus (or use an already-open `bus`) and run ISO-TP on top of it."""
+    def __init__(self, interface: str, channel, bitrate: int | None = 500_000, bus: can.BusABC | None = None,
+                 **bus_kwargs):
+        """Open a python-can bus (or use an already-open `bus`) and run ISO-TP on top of it.
+        `bitrate=None` leaves the bitrate to the system (SocketCAN, where it is set with `ip link`)."""
+        if bitrate is not None:
+            bus_kwargs["bitrate"] = bitrate
         try:
-            self._bus = bus or can.Bus(interface=interface, channel=channel, bitrate=bitrate, **bus_kwargs)
+            self._bus = bus or can.Bus(interface=interface, channel=channel, **bus_kwargs)
         except Exception as exc:  # python-can raises different types per interface
             raise TransportError(f"could not open CAN interface {interface!r} channel {channel!r}: {exc}") from exc
         self._own_bus = bus is None
