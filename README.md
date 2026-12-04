@@ -204,7 +204,7 @@ Every action in the web UI (and in the safe-boot recovery portal) requires a log
 
 Actively developed. The UDS/CAN transport layer, module scanning, DTC read/clear, live data, actuator tests, ECU identification, and the ABS guided-bleed and BCM security procedures are implemented and working against real hardware. Contributions — new module coverage, additional special functions, bug reports from real bikes — are welcome.
 
-Currently only CAN/UDS (ISO 14229 over ISO 15765-2) is implemented. **J1850 VPW** support, using a simple hardware interface, is coming very soon, to cover older HD modules that predate the CAN bus. **ECM map read/write for ECU tuning** is also planned for a future release.
+Currently only CAN/UDS (ISO 14229 over ISO 15765-2) is implemented. Two features are researched but **on hold until there is hardware and a bike to test with**: a passive *live bike data* mode (broadcast CAN viewer, logger, gauges, RealDash bridge) and **J1850 VPW** support for older bikes that predate the CAN bus. The research notes are in [`docs/research/`](docs/research/). **ECM map read/write for ECU tuning** remains a possible future feature; it can brick an ECM, so it needs a recovery plan and bench testing first.
 
 ## Safety
 
