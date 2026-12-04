@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of HD-Diag-ESP32 (based on ESP32-HD by Henzulea Daniel) - see LICENSE.
-"""The GUI's pages. Working: Connection, Modules, ECU Info, Trouble Codes, Settings. Placeholders (clearly marked):
-Live Data, Output Tests, Special Functions, Security & Key Fobs - their features arrive in later phases."""
+"""The GUI's pages. Working: Connection, Modules, ECU Info, Trouble Codes, Live Data (live_page.py), Settings.
+Placeholders (clearly marked): Output Tests, Special Functions, Security & Key Fobs - they arrive in later phases."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QScrollArea,
                                QVBoxLayout, QWidget)
 
@@ -40,7 +39,7 @@ class Page(QWidget):
         self.action_buttons: list = []          # disabled while busy / disconnected
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea()
+        self.scroll = scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.NoFrame)
         holder = QWidget()
@@ -441,37 +440,6 @@ class PlaceholderPage(Page):
         """Greyed-out preview of the planned layout."""
 
 
-class LiveDataPage(PlaceholderPage):
-    title = "Live Data"
-    subtitle = "Real-time values from the engine, ABS and body modules."
-    badge = "PLACEHOLDER"
-    phase = "Phase 2"
-    blurb = ("Live sensor values (the ESP32 tool reads up to 41 from the ECM), with charts, CSV logging and "
-             "km/h or mph. The tiles below show the planned layout.")
-
-    def build_preview(self):
-        grid = QGridLayout()
-        grid.setSpacing(14)
-        tiles = [("Engine speed", "rpm"), ("Vehicle speed", "km/h"), ("Battery", "V"), ("Engine temp", "°C"),
-                 ("Throttle", "%"), ("MAP", "kPa"), ("Front wheel", "km/h"), ("Rear wheel", "km/h")]
-        for i, (name, unit) in enumerate(tiles):
-            tile = Card()
-            tile.body.addWidget(label(name, "muted"))
-            value = label("--")
-            value.setStyleSheet(f"font-size: 22pt; font-weight: 800; color: {theme.BORDER};")
-            tile.body.addWidget(value)
-            tile.body.addWidget(label(unit, "muted"))
-            grid.addWidget(tile, i // 4, i % 4)
-        self.content.addLayout(grid)
-        row = QHBoxLayout()
-        for text in ("Start live data", "Record CSV", "Choose values..."):
-            btn = button(text)
-            btn.setEnabled(False)
-            row.addWidget(btn)
-        row.addStretch(1)
-        self.content.addLayout(row)
-
-
 class OutputsPage(PlaceholderPage):
     title = "Output Tests"
     subtitle = "Switch outputs on the bike for testing - fans, relays, fuel pump, lamps, ABS pump."
@@ -541,7 +509,8 @@ class SettingsPage(Page):
         self.units.setCurrentIndex(max(0, self.units.findData(win.settings.value("units", "metric"))))
         self.units.currentIndexChanged.connect(lambda: win.settings.setValue("units", self.units.currentData()))
         card.body.addWidget(self.units)
-        card.body.addWidget(label("Used by Live Data (Phase 2). The modules always report metric.", "muted"))
+        card.body.addWidget(label("Used by Live Data, its charts and CSV recordings (imperial also shows °F). "
+                                  "The modules always report metric.", "muted", wrap=True))
         self.content.addWidget(card)
 
         about = Card("About")

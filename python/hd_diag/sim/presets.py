@@ -6,11 +6,16 @@ Identification values use part / calibration number prefixes that appear in the 
 same item set is selected as on a real module of that family. Everything else (VIN, serials, dates, codes) is made
 up to exercise the code paths - NOT taken from any real motorcycle. Some DIDs are deliberately missing so the
 "module refused this item" (N/A) path is exercised too.
+
+Live data (DID 0x0200) comes from a shared RideModel (sim/ride.py), encoded in the layout each module's
+calibration ID selects - so the app has to identify the layout correctly to show sensible values.
 """
 from __future__ import annotations
 
+from ..live import LIVE_DID, choose_layout
 from ..tables import module
 from .module import SimModule, StoredDtc
+from .ride import RideModel, encode_abs, encode_bcm, encode_ecm, encode_gen
 
 # A made-up VIN that decodes as a 2015 Touring (also the VIN-decoder unit test's example).
 SIM_VIN = b"1HD1KEL10FB600000"
@@ -22,7 +27,14 @@ SIM_SPEEDO_CALIBRATION = b"70901105"     # SPEEDO rule "70901105" -> item set 1 
 SIM_ODOMETER_M = 12_345_678              # 12,345.678 km
 
 
-def SimEcm() -> SimModule:  # noqa: N802 - reads like a class at the call site
+def _live(ride: RideModel | None, name: str, ident: bytes, encoder) -> dict:
+    """{0x0200: callable} producing live data in the layout that `ident` selects for module `name`."""
+    ride = ride or RideModel()
+    family = choose_layout(name, ident.decode()).family
+    return {LIVE_DID: lambda: encoder(ride.values(), family)}
+
+
+def SimEcm(ride: RideModel | None = None) -> SimModule:  # noqa: N802 - reads like a class at the call site
     """Engine Control Module (0x7E0). F1EF answers "response pending" first. Three stored DTCs (one pending-only)."""
     return SimModule(
         module=module("ECM"),
@@ -44,6 +56,7 @@ def SimEcm() -> SimModule:  # noqa: N802 - reads like a class at the call site
             # F19B (date calibrated) and F182 (calibration version) deliberately missing -> NRC 0x31 -> "N/A"
         },
         slow_dids={0xF1EF},
+        dynamic_dids=_live(ride, "ECM", SIM_ECM_CALIBRATION, encode_ecm),
         dtcs=[
             StoredDtc(0x01, 0x07, 0x00, 0x08),   # P0107-00 confirmed
             StoredDtc(0xC1, 0x00, 0x01, 0x09),   # U0100-01 test failed + confirmed
@@ -52,7 +65,7 @@ def SimEcm() -> SimModule:  # noqa: N802 - reads like a class at the call site
     )
 
 
-def SimAbs() -> SimModule:  # noqa: N802
+def SimAbs(ride: RideModel | None = None) -> SimModule:  # noqa: N802
     """Anti-lock Braking System (0x7E1). One confirmed wheel-speed code."""
     return SimModule(
         module=module("ABS"),
@@ -65,11 +78,12 @@ def SimAbs() -> SimModule:  # noqa: N802
             0xF1EB: b"SIM-ABS-APP-01",
             0xF1EC: b"SIM-ABS-ASSY-01",
         },
+        dynamic_dids=_live(ride, "ABS", SIM_ABS_CALIBRATION, encode_abs),
         dtcs=[StoredDtc(0x50, 0x21, 0x00, 0x08)],     # C1021-00 confirmed
     )
 
 
-def SimBcm() -> SimModule:  # noqa: N802
+def SimBcm(ride: RideModel | None = None) -> SimModule:  # noqa: N802
     """Body Control Module (0x7E2). Identified by part number; no stored DTCs."""
     return SimModule(
         module=module("BCM"),
@@ -80,10 +94,11 @@ def SimBcm() -> SimModule:  # noqa: N802
             0x1001: bytes([0x05, 0x00, 0x04, 0x00, 0x10, 0x20, 0x40, 0x00]),
             0xF191: b"SIM-BCM-HW-01",
         },
+        dynamic_dids=_live(ride, "BCM", SIM_BCM_PART_NUMBER, encode_bcm),
     )
 
 
-def SimSpeedo() -> SimModule:  # noqa: N802
+def SimSpeedo(ride: RideModel | None = None) -> SimModule:  # noqa: N802
     """Speedometer / instrument cluster (0x7F2), with a synthetic odometer reading in DID 0x0206."""
     odometer = SIM_ODOMETER_M.to_bytes(4, "big")
     return SimModule(
@@ -96,17 +111,22 @@ def SimSpeedo() -> SimModule:  # noqa: N802
             0x0206: odometer + odometer,       # accumulated and displayed odometer, metres -> km with scale 0.001
             0x1001: bytes(8),
         },
+        dynamic_dids=_live(ride, "SPEEDO", SIM_SPEEDO_CALIBRATION,
+                           lambda values, layout: encode_gen(values, "SPEEDO", layout)),
     )
 
 
-def SimScm() -> SimModule:  # noqa: N802
-    """Security module (0x7D0, replies on 0x7D8). Identification only."""
+def SimScm(ride: RideModel | None = None) -> SimModule:  # noqa: N802
+    """Security module (0x7D0, replies on 0x7D8). Identification + live data (default layout)."""
     return SimModule(
         module=module("SCM"),
         dids={0xF1EA: b"SIM-SCM-HW-01", 0xF1EE: b"SIM-SCM-HOMOL"},
+        dynamic_dids=_live(ride, "SCM", b"SIM-SCM-HW-01", lambda values, layout: encode_gen(values, "SCM", layout)),
     )
 
 
-def default_bike() -> list[SimModule]:
-    """A simulated bike: ECM, ABS, BCM, speedometer and security module. (No radio, hand controls or EHCU.)"""
-    return [SimEcm(), SimAbs(), SimBcm(), SimSpeedo(), SimScm()]
+def default_bike(ride: RideModel | None = None) -> list[SimModule]:
+    """A simulated bike: ECM, ABS, BCM, speedometer and security module (no radio, hand controls or EHCU),
+    all reporting live data from the same simulated ride."""
+    ride = ride or RideModel()
+    return [SimEcm(ride), SimAbs(ride), SimBcm(ride), SimSpeedo(ride), SimScm(ride)]

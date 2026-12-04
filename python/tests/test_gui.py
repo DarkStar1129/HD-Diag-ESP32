@@ -122,7 +122,68 @@ def test_offline_lookup_and_placeholders(win):
     dtc.lookup_input.setText("p0608")
     dtc.lookup()
     assert "VSS Control Module Fail" in dtc.lookup_result.text()
-    for name in ("Live Data", "Output Tests", "Special Functions", "Security & Key Fobs"):
+    for name in ("Output Tests", "Special Functions", "Security & Key Fobs"):
         assert win.page_widgets[name].badge == "PLACEHOLDER"
     security_labels = win.page_widgets["Security & Key Fobs"].findChildren(QLabel)
     assert any("legally own" in lab.text() for lab in security_labels)   # the Phase 5 disclaimer is shown
+
+
+def wait_for(win, condition, timeout=10.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and not condition():
+        win.app.processEvents()
+        time.sleep(0.01)
+    assert condition(), "condition not reached"
+
+
+def test_live_data_streams_charts_and_records(win, tmp_path):
+    live = win.page_widgets["Live Data"]
+    assert not live.start_btn.isEnabled()              # needs a connection
+    win.connect_adapter("sim")
+    settle(win)
+    for name, box in live.module_boxes.items():
+        box.setChecked(name in ("ECM", "ABS", "BCM"))
+    live.interval.setCurrentIndex(0)                   # 4 per second
+    csv_path = tmp_path / "ride.csv"
+    live.toggle_recording(str(csv_path))               # starts reading too
+    settle(win)
+    assert live.running and "Live data" in win.status_pill.text()
+    wait_for(win, lambda: live.samples >= 3)
+
+    tiles = {key: value.text() for (_m, key), (_t, value, _u) in live.tiles.items()}
+    assert tiles["engine_speed"].isdigit() and 800 < int(tiles["engine_speed"]) < 5000
+    assert tiles["battery_voltage"].startswith("14.")
+    rows = table_text(live.table)
+    assert {r[0] for r in rows} == {"ECM", "ABS", "BCM"}
+    assert ["ECM", "Gear Position", "Neutral", ""] in rows          # the simulated ride starts at idle
+    assert all(len(strip.points) >= 2 for strip in live.strips.values())
+    assert "TC_ETC" in live.status.text() and "layout B" in live.status.text()
+
+    # other bike operations wait while live data runs
+    assert not win.page_widgets["Modules"].scan_btn.isEnabled()
+    assert not win.run_task("scan", lambda: None, lambda _r: None)
+
+    win.settings.setValue("units", "imperial")
+    wait_for(win, lambda: any(r[3] == "°F" for r in table_text(live.table)))
+    live.stop()
+    assert not live.running and live.recorder is None
+    assert win.page_widgets["Modules"].scan_btn.isEnabled()
+    lines = csv_path.read_text().splitlines()
+    assert lines[0].startswith("time,elapsed_s,ECM battery_voltage [V]") and len(lines) >= 4
+
+
+def test_live_data_chart_selection_and_disconnect(win):
+    live = win.page_widgets["Live Data"]
+    win.connect_adapter("sim")
+    settle(win)
+    live.start()
+    settle(win)
+    wait_for(win, lambda: live.samples >= 1)
+    rows = table_text(live.table)
+    row = next(i for i, r in enumerate(rows) if r[1] == "MAP Pressure")
+    live._toggle_chart_row(row, 1)
+    assert ("ECM", "map_kpa") in live.strips
+    live._toggle_chart_row(row, 1)
+    assert ("ECM", "map_kpa") not in live.strips
+    win.disconnect()                                   # stops the stream before closing the adapter
+    assert not live.running and win.conn is None and win.streaming is None

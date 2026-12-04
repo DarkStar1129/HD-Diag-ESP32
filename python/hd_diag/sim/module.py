@@ -3,6 +3,7 @@
 """A generic simulated UDS module: sessions, tester present, DIDs, DTCs."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..tables import Module
@@ -30,11 +31,13 @@ class SimModule:
 
     `slow_dids`: DIDs that first answer 7F 22 78 (response pending) before the real reply - exercises P2* handling.
     `present`: set False to make the module stop answering (simulates a module that is off or missing).
+    `dynamic_dids`: DIDs whose value is produced on every read (live data that changes over time).
     """
     module: Module
     dids: dict[int, bytes] = field(default_factory=dict)
     dtcs: list[StoredDtc] = field(default_factory=list)
     slow_dids: set[int] = field(default_factory=set)
+    dynamic_dids: dict[int, Callable[[], bytes]] = field(default_factory=dict)
     present: bool = True
     session: int = 0x01
     requests_seen: list[bytes] = field(default_factory=list)
@@ -70,9 +73,13 @@ class SimModule:
         if len(req) != 3:
             return [nrc(0x22, 0x13)]
         did = (req[1] << 8) | req[2]
-        if did not in self.dids:
+        if did in self.dynamic_dids:
+            value = self.dynamic_dids[did]()
+        elif did in self.dids:
+            value = self.dids[did]
+        else:
             return [nrc(0x22, 0x31)]                     # Request Out Of Range
-        reply = bytes([0x62, req[1], req[2]]) + self.dids[did]
+        reply = bytes([0x62, req[1], req[2]]) + value
         return [nrc(0x22, 0x78), reply] if did in self.slow_dids else [reply]
 
     def _read_dtc(self, req: bytes) -> list[bytes]:

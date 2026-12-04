@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QListWi
 from .. import __version__
 from ..connection import Connection, open_connection
 from . import pages, theme
+from .live_page import LiveDataPage
 from .widgets import run_in_background
 
 
@@ -23,7 +24,7 @@ class MainWindow(QMainWindow):
         ("Modules", pages.ModulesPage),
         ("ECU Info", pages.EcuInfoPage),
         ("Trouble Codes", pages.DtcPage),
-        ("Live Data", pages.LiveDataPage),
+        ("Live Data", LiveDataPage),
         ("Output Tests", pages.OutputsPage),
         ("Special Functions", pages.SpecialFunctionsPage),
         ("Security & Key Fobs", pages.SecurityPage),
@@ -35,6 +36,7 @@ class MainWindow(QMainWindow):
         self.settings = settings or QSettings("HD-Diag-ESP32", "hd-diag")
         self.conn: Connection | None = None
         self.busy = False
+        self.streaming: str | None = None              # set while Live Data is reading continuously
         self._tasks: list = []                         # keep running tasks referenced
         self.setWindowTitle("HD Diag ESP32")
         self.resize(1240, 820)
@@ -60,7 +62,7 @@ class MainWindow(QMainWindow):
             self.page_widgets[name] = page
             self.stack.addWidget(page)
             item = QListWidgetItem(name)
-            if name in ("Live Data", "Output Tests", "Special Functions", "Security & Key Fobs"):
+            if name in ("Output Tests", "Special Functions", "Security & Key Fobs"):
                 item.setToolTip("Placeholder - coming in a later phase")
                 item.setText(f"{name}  ·  soon")
             self.nav.addItem(item)
@@ -140,6 +142,8 @@ class MainWindow(QMainWindow):
         connected = self.conn is not None
         if self.busy:
             pass
+        elif self.streaming and connected:
+            self._set_pill(self.streaming, "busy")
         elif connected:
             self._set_pill(f"Connected  ·  {self.conn.description}", "on")
         else:
@@ -147,7 +151,12 @@ class MainWindow(QMainWindow):
         info = self.conn.info if self.conn else None
         self.voltage.setText(f"Battery {info.voltage}" if info and info.voltage else "")
         for page in self.page_widgets.values():
-            page.update_state(connected, self.busy)
+            page.update_state(connected, self.busy or self.streaming is not None)
+
+    def set_streaming(self, description: str | None) -> None:
+        """Live Data reads continuously: other bike operations wait until it is stopped (one bus, one client)."""
+        self.streaming = description
+        self._refresh_state()
 
     def log(self, message: str, level: str = "info") -> None:
         color = {"info": theme.MUTED, "ok": theme.GOOD, "error": theme.BAD, "warn": theme.WARN}[level]
@@ -160,6 +169,9 @@ class MainWindow(QMainWindow):
         """Run one bike operation in the background (one at a time). Returns False if another is running."""
         if self.busy:
             self.statusBar().showMessage("Busy - wait for the current operation to finish", 4000)
+            return False
+        if self.streaming:
+            self.statusBar().showMessage("Live data is running - stop it first", 4000)
             return False
         self.busy = True
         self._set_pill(f"{title}...", "busy")
@@ -206,6 +218,9 @@ class MainWindow(QMainWindow):
     def disconnect(self) -> None:
         if self.conn is None:
             return
+        live = self.page_widgets["Live Data"]
+        live.stop()
+        live.wait_idle()
         try:
             self.conn.close()
         finally:

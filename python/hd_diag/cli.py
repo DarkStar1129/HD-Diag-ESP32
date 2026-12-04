@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of HD-Diag-ESP32 (based on ESP32-HD by Henzulea Daniel) - see LICENSE.
-"""Command-line tool (Phase 1: read-only diagnostics, plus clearing DTCs).
+"""Command-line tool: read-only diagnostics and live data, plus clearing DTCs.
 
     hd-diag --adapter sim scan --dtc                  # simulated bike, no hardware
     hd-diag --adapter canable scan                    # CANable PRO, candleLight firmware
     hd-diag --adapter slcan --port COM5 info ECM      # CANable with slcan firmware
     hd-diag --adapter obdlink --port COM4 vin         # OBDLink EX
     hd-diag dtc lookup P0107                          # offline, no adapter needed
+    hd-diag live ECM ABS --csv ride.csv               # live data, shown in the terminal and recorded
 """
 from __future__ import annotations
 
@@ -14,12 +15,15 @@ import argparse
 import contextlib
 import json
 import sys
+import time
 import uuid
 from dataclasses import asdict
 
 from . import __version__, tables
 from .dtc import DtcRecord, lookup_description
 from .ecu_info import read_ecu_info, read_vehicle
+from .live import supported_modules, to_display_units
+from .live_session import CsvRecorder, LiveSample, LiveSession
 from .scan import scan
 from .connection import ADAPTER_KEYS, open_connection
 from .transport import PyCanTransport, TransportError
@@ -186,6 +190,69 @@ def cmd_dtc_lookup(args) -> int:
     return 0
 
 
+def _live_lines(sample: LiveSample, session: LiveSession, imperial: bool, keys: list[str] | None) -> list[str]:
+    lines = []
+    for m in session.modules:
+        layout = session.layouts.get(m.name)
+        frame = sample.frames.get(m.name)
+        head = f"{m.name} - layout {frame.layout if frame else (layout.family if layout else '?')}"
+        if frame is None:
+            lines.append(f"{head}: {sample.errors.get(m.name, 'no data')}")
+            continue
+        lines.append(head)
+        items = [v for v in frame.values if not keys or v.key in keys]
+        width = max((len(v.label) for v in items), default=0)
+        for v in items:
+            _value, unit, text = to_display_units(v, imperial)
+            lines.append(f"  {v.label:{width}}  {text} {unit}".rstrip())
+    return lines
+
+
+def cmd_live(args) -> int:
+    modules = [_module(name) for name in (args.modules or ["ECM"])]
+    keys = [k.strip() for k in args.keys.split(",")] if args.keys else None
+    imperial = args.units == "imperial"
+    recorder = CsvRecorder(args.csv, imperial=imperial, keys=keys) if args.csv else None
+    redraw = sys.stdout.isatty() and not args.json and not args.no_redraw
+    count = 0
+    try:
+        with open_client(args) as client:
+            try:
+                session = LiveSession(client, modules)
+            except ValueError as exc:
+                raise SystemExit(str(exc))
+            for layout in session.identify().values():
+                if not args.json:
+                    print(f"{layout.description}", file=sys.stderr)
+            while args.count == 0 or count < args.count:
+                started = time.monotonic()
+                sample = session.poll()
+                count += 1
+                if recorder:
+                    recorder.write(sample)
+                if args.json:
+                    print(json.dumps({"time": sample.timestamp, "errors": sample.errors, "modules": {
+                        name: {v.key: v.value for v in f.values if not keys or v.key in keys}
+                        for name, f in sample.frames.items()}}), flush=True)
+                else:
+                    lines = _live_lines(sample, session, imperial, keys)
+                    if redraw:
+                        print("\x1b[H\x1b[J" + "\n".join(lines) +
+                              (f"\n\nRecording to {args.csv} ({recorder.rows} rows)" if recorder else "") +
+                              "\nCtrl+C to stop.", flush=True)
+                    else:
+                        print(time.strftime("%H:%M:%S") + "\n" + "\n".join(lines) + "\n", flush=True)
+                if args.count == 0 or count < args.count:
+                    time.sleep(max(0.0, args.interval - (time.monotonic() - started)))
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if recorder:
+            recorder.close()
+            print(f"Wrote {recorder.rows} rows to {args.csv}", file=sys.stderr)
+    return 0
+
+
 def cmd_selftest(_args) -> int:
     channel = f"hd-selftest-{uuid.uuid4().hex[:8]}"
     ecm = tables.module("ECM")
@@ -249,6 +316,19 @@ def build_parser() -> argparse.ArgumentParser:
     s = dtc.add_parser("lookup", help="describe trouble codes from the offline database (no adapter needed)")
     s.add_argument("codes", nargs="+")
     s.set_defaults(func=cmd_dtc_lookup)
+
+    s = sub.add_parser("live", help="live data (engine speed, temperatures, switches...) - read-only, Ctrl+C stops")
+    s.add_argument("modules", nargs="*", metavar="module",
+                   help=f"modules to read (default ECM): {', '.join(supported_modules())}")
+    s.add_argument("--interval", type=float, default=0.5, help="seconds between readings (default 0.5)")
+    s.add_argument("--count", type=int, default=0, help="stop after this many readings (default: until Ctrl+C)")
+    s.add_argument("--csv", help="also record every reading to this CSV file")
+    s.add_argument("--keys", help="only these values, comma separated (e.g. engine_speed,vehicle_speed)")
+    s.add_argument("--units", choices=["metric", "imperial"], default="metric",
+                   help="imperial shows mph, miles and degrees F (default metric)")
+    s.add_argument("--no-redraw", action="store_true", help="print each reading below the last instead of "
+                   "redrawing the screen")
+    s.set_defaults(func=cmd_live)
 
     sub.add_parser("selftest", help="end-to-end test against a simulated ECM (no hardware)").set_defaults(
         func=cmd_selftest)
