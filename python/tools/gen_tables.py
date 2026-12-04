@@ -13,6 +13,7 @@ Reads:  src/core/config.h              -> modules.json  (module CAN IDs, UDS ser
         src/diagnostics/hd_dtc_db.h    -> dtc_db.json   (offline DTC descriptions)
         src/diagnostics/ecu_info_data.h -> ecu_info.json (ECU identification items per module)
         src/diagnostics/vin_data.h     -> vin.json      (VIN pattern table for the VIN decoder)
+        src/core/config.h (5-5D) + web_src/js/04-live-inputs.js -> live_data.json (DID 0x0200 layouts, labels, units)
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ CONFIG_H = REPO / "src" / "core" / "config.h"
 DTC_DB_H = REPO / "src" / "diagnostics" / "hd_dtc_db.h"
 ECU_INFO_H = REPO / "src" / "diagnostics" / "ecu_info_data.h"
 VIN_DATA_H = REPO / "src" / "diagnostics" / "vin_data.h"
+LIVE_JS = REPO / "web_src" / "js" / "04-live-inputs.js"
 OUT_DIR = REPO / "python" / "hd_diag" / "data"
 
 # "Engine Control Module" style names for the module list (the firmware comments carry them).
@@ -144,7 +146,161 @@ def parse_vin_data(text: str) -> dict:
             "engines": string_list("VIN_ENG"), "types": string_list("VIN_TYP"), "table": table}
 
 
+# ---- live data (DID 0x0200) ---------------------------------------------------------------------------------
+def _strip_comments(text: str) -> str:
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+
+
+def _c_block(text: str, name: str) -> str:
+    """Body of the brace initializer `name[...] = { ... };` (or of `enum name ... { ... }`)."""
+    match = re.search(r"\b" + re.escape(name) + r"\b[^={;]*(?:=\s*)?\{", text)
+    if not match:
+        raise SystemExit(f"gen_tables: {name} not found in config.h")
+    depth, start = 1, match.end()
+    for i in range(start, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:i]
+    raise SystemExit(f"gen_tables: unterminated {name}")
+
+
+def _c_rows(body: str) -> list[list[str]]:
+    """Top-level `{a, b, "c"}` rows of an initializer body, as token lists."""
+    return [[t.strip() for t in re.findall(r'"(?:[^"\\]|\\.)*"|[^,]+', row)]
+            for row in re.findall(r"\{([^{}]*)\}", body)]
+
+
+def _c_value(token: str, enums: dict[str, int]):
+    if token.startswith('"'):
+        return _c_string(token[1:-1])
+    if token in enums:
+        return enums[token]
+    return _num(token)
+
+
+def _c_enum(text: str, name: str) -> list[str]:
+    body = _c_block(text, name)
+    return [n.split("=")[0].strip() for n in body.split(",") if n.strip()]
+
+
+def _c_strings(text: str, name: str) -> list[str]:
+    return [_c_string(s) for s in re.findall(_STR, _c_block(text, name))]
+
+
+def _js_params(js: str, name: str) -> list[dict]:
+    """Display metadata (label / unit / decimals) the web UI keeps for each live-data key."""
+    body = re.search(r"const " + name + r" = \[(.*?)\n\];", js, re.S).group(1)
+    params = []
+    for row in re.findall(r"\{([^{}]*)\}", body):
+        fields = dict(re.findall(r"(\w+):\s*('(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|[\w.]+)", row))
+        entry = {"key": fields["key"][1:-1], "label": fields["label"][1:-1], "unit": fields["unit"][1:-1]}
+        if fields.get("isDiscrete") == "true":
+            entry["discrete"] = True
+        else:
+            entry["decimals"] = int(fields.get("decimals", 2))
+        params.append(entry)
+    return params
+
+
+def parse_live_data(config_text: str, js_text: str) -> dict:
+    text = _strip_comments(config_text)
+    no_enums: dict[str, int] = {}
+
+    # ECM: one 41-slot map per engine family + the calibration-ID prefix rules.
+    param_index = _c_enum(text, "ParamIndex")
+    count = param_index.index("TOTAL_PARAM_COUNT")
+    ecm_maps = {}
+    for family in ("M8", "TC_ETC", "TC_CABLE", "XL"):
+        rows = [[_c_value(t, no_enums) for t in row] for row in _c_rows(_c_block(text, f"Map_{family}_0200"))]
+        if len(rows) != count:
+            raise SystemExit(f"gen_tables: Map_{family}_0200 has {len(rows)} rows, expected {count}")
+        ecm_maps[family] = [[r[5], r[0], r[1], r[2], r[3], r[4]] for r in rows]
+    ecm_rules = [[_c_string(p[1:-1]), f.replace("ECU_FAMILY_", "")] for p, f in _c_rows(_c_block(text, "ECU_PREFIX_RULES"))]
+    default = re.search(r"#define\s+ECU_FAMILY_DEFAULT\s+ECU_FAMILY_(\w+)", text).group(1)
+    cable_limit = int(re.search(r"#define\s+ECU_CABLE_NUMERIC_LIMIT\s+(\d+)", text).group(1))
+    ecm = {"maps": ecm_maps, "first_flag_index": param_index.index("IDX_FLAG_RUN"), "prefix_rules": ecm_rules,
+           "default_family": default, "unknown_family_map": "M8", "cable_numeric_limit": cable_limit,
+           "params": _js_params(js_text, "ECM_DID_0200_PARAMETERS")}
+
+    # ABS: four families of values + on/off states.
+    abs_v = {n: i for i, n in enumerate(_c_enum(text, "AbsValueIdx"))}
+    abs_s = {n: i for i, n in enumerate(_c_enum(text, "AbsStateIdx"))}
+    value_keys, state_keys = _c_strings(text, "ABS_VALUE_KEYS"), _c_strings(text, "ABS_STATE_KEYS")
+    yes_no = [int(v) for v in _c_block(text, "ABS_STATE_YESNO").split(",")]
+    abs_maps = {}
+    for name in re.findall(r'\{"(\w)",\s*AbsMap\w_Values', _c_block(text, "ABS_FAMILY_MAPS")):
+        values = [[value_keys[abs_v[r[0]]], _num(r[1]), _num(r[2]), _num(r[3]), _num(r[4])]
+                  for r in _c_rows(_c_block(text, f"AbsMap{name}_Values"))]
+        states = [[state_keys[abs_s[r[0]]], _num(r[1]), _num(r[2])] for r in _c_rows(_c_block(text, f"AbsMap{name}_States"))]
+        abs_maps[name] = {"values": values, "states": states}
+    abs_rules = [[_c_string(p[1:-1]), f.replace("ABS_FAMILY_", "")] for p, f in _c_rows(_c_block(text, "ABS_CAL_RULES"))]
+    abs_ = {"maps": abs_maps, "rules": abs_rules,
+            "default_family": re.search(r"#define\s+ABS_FAMILY_DEFAULT\s+ABS_FAMILY_(\w+)", text).group(1),
+            "state_text": {k: (["Yes", "No"] if yes_no[i] else ["On", "Off"]) for i, k in enumerate(state_keys)},
+            "params": _js_params(js_text, "ABS_DID_0200_PARAMETERS")}
+
+    # BCM: five families (battery voltage + on/off states with per-state wording).
+    bcm_s = {n: i for i, n in enumerate(_c_enum(text, "BcmStateIdx"))}
+    bcm_keys = _c_strings(text, "BCM_STATE_KEYS")
+    bcm_text = [[_c_string(a), _c_string(b)] for a, b in re.findall(r"\{\s*" + _STR + r"\s*,\s*" + _STR + r"\s*\}",
+                                                                     _c_block(text, "BCM_STATE_TEXT"))]
+    bcm_maps = {}
+    for name, volt, states in re.findall(r'\{"(\w)",\s*\{([^}]*)\},\s*(\w+)', _c_block(text, "BCM_FAMILY_MAPS")):
+        off, length, scale = (t.strip() for t in volt.split(","))
+        bcm_maps[name] = {"voltage": [_num(off), _num(length), _num(scale)],
+                          "states": [[bcm_keys[bcm_s[r[0]]], _num(r[1]), _num(r[2])]
+                                     for r in _c_rows(_c_block(text, states))]}
+    bcm_rules = [[_c_string(p[1:-1]), f.replace("BCM_FAMILY_", "")] for p, f in _c_rows(_c_block(text, "BCM_CAL_RULES"))]
+    bcm = {"maps": bcm_maps, "rules": bcm_rules,
+           "default_family": re.search(r"#define\s+BCM_FAMILY_DEFAULT\s+BCM_FAMILY_(\w+)", text).group(1),
+           "unmatched_long_family": "E", "unmatched_short_family": "B", "unmatched_long_min_length": 48,
+           "state_text": dict(zip(bcm_keys, bcm_text)),
+           "params": _js_params(js_text, "BCM_DID_0200_PARAMETERS")}
+
+    # Generic modules (SCM, LHC, RHC, EHCU, SPEEDO).
+    gen_keys = _c_strings(text, "GEN_KEYS")
+    gen_modules = {}
+    for row in re.findall(r"\{(0x[0-9A-Fa-f]+),\s*\"(\w+)\",\s*(\w+),\s*(\d+),\s*(\w+),\s*(\d+),\s*(\d+)\}",
+                          _c_block(text, "GEN_MODULES")):
+        module_id, name, layouts_name, _, rules_name, _, default_layout = row
+        layouts = []
+        for lname, items_name, _ in re.findall(r'\{"([\w-]+)",\s*(\w+),\s*(\d+)\}', _c_block(text, layouts_name)):
+            items = [[gen_keys[int(r[0])], "flag" if int(r[1]) else "value", int(r[2]), int(r[3]), int(r[4]), _num(r[5])]
+                     for r in _c_rows(_c_block(text, items_name))]
+            layouts.append({"name": lname, "items": items})
+        rules = [] if rules_name == "nullptr" else [[_c_string(p[1:-1]), int(i)]
+                                                   for p, i in _c_rows(_c_block(text, rules_name))]
+        gen_modules[name] = {"request_id": int(module_id, 16), "layouts": layouts, "rules": rules,
+                             "default_layout": int(default_layout)}
+    meta = json.loads(re.search(r"const GEN_PARAM_META = (\{.*?\});\n", js_text).group(1))
+    gen = {"modules": gen_modules, "meta": meta}
+
+    return {"_source": "src/core/config.h (sections 5-5D) + web_src/js/04-live-inputs.js (labels, units)",
+            "_format": {"ecm.maps": "[key, byte offset, length (0 = N/A), bit mask (0xFF = analog), scale, offset]",
+                        "abs.maps": "values [key, offset, length, scale, add]; states [key, offset, mask]",
+                        "bcm.maps": "voltage [offset, length, scale]; states [key, offset, mask]",
+                        "gen.modules": "layout items [key, kind, bytes, offset, mask, scale]"},
+            "ecm": ecm, "abs": abs_, "bcm": bcm, "gen": gen}
+
+
+def _compact(value, indent: int = 0) -> str:
+    """JSON with lists of plain values kept on one line (readable tables, small diffs)."""
+    pad = " " * (indent + 1)
+    if isinstance(value, dict):
+        items = [f"{pad}{json.dumps(k)}: {_compact(v, indent + 1)}" for k, v in value.items()]
+        return "{\n" + ",\n".join(items) + "\n" + " " * indent + "}" if items else "{}"
+    if isinstance(value, list) and any(isinstance(v, (dict, list)) for v in value):
+        return "[\n" + ",\n".join(pad + _compact(v, indent + 1) for v in value) + "\n" + " " * indent + "]"
+    return json.dumps(value, ensure_ascii=False, separators=(", ", ": "))
+
+
 def render(data: dict) -> str:
+    if data.get("_compact"):
+        return _compact({k: v for k, v in data.items() if k != "_compact"}) + "\n"
     if "table" in data:   # VIN table: one compact row per line keeps the file readable and diffs small
         head = {k: v for k, v in data.items() if k != "table"}
         rows = ",\n".join("  " + json.dumps(row, separators=(",", ":")) for row in data["table"])
@@ -162,6 +318,8 @@ def main() -> int:
         "dtc_db.json": parse_dtc_db(DTC_DB_H.read_text(encoding="utf-8")),
         "ecu_info.json": parse_ecu_info(ECU_INFO_H.read_text(encoding="utf-8")),
         "vin.json": parse_vin_data(VIN_DATA_H.read_text(encoding="utf-8")),
+        "live_data.json": {"_compact": True, **parse_live_data(CONFIG_H.read_text(encoding="utf-8"),
+                                                                LIVE_JS.read_text(encoding="utf-8"))},
     }
     stale = []
     for filename, data in outputs.items():

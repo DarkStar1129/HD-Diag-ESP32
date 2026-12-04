@@ -28,6 +28,16 @@ def main() -> int:
     from hd_diag.gui import create_app
     from hd_diag.gui.main_window import MainWindow
 
+    # Start the simulated ride 36 s in (pulling away through the gears) so the live-data shot shows motion.
+    from hd_diag.sim import ride
+    original_init = ride.RideModel.__init__
+
+    def init_mid_ride(self, *a, **k):
+        original_init(self, *a, **k)
+        self.start -= 36
+
+    ride.RideModel.__init__ = init_mid_ride
+
     app = create_app([])
     settings = QSettings(str(Path(args.out_dir) / "screenshot-settings.ini"), QSettings.IniFormat)
     win = MainWindow(settings=settings)
@@ -72,7 +82,20 @@ def main() -> int:
     dtc_page.lookup_input.setText("P0608")
     dtc_page.lookup()
     shot("Trouble Codes", "05-trouble-codes")
-    shot("Live Data", "06-live-data-placeholder")
+    live = win.page_widgets["Live Data"]
+    win.show_page("Live Data")
+    for name, box in live.module_boxes.items():
+        box.setChecked(name in ("ECM", "ABS", "BCM", "SPEEDO"))
+    live.interval.setCurrentIndex(0)
+    live.start()
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    shot("Live Data", "06-live-data")
+    live.scroll.verticalScrollBar().setValue(live.scroll.verticalScrollBar().maximum())
+    shot("Live Data", "06b-live-data-values")
+    live.stop()
     shot("Output Tests", "07-output-tests-placeholder")
     shot("Security & Key Fobs", "08-security-placeholder")
     shot("Settings", "09-settings")

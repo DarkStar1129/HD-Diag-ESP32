@@ -1,0 +1,2139 @@
+{
+ "_source": "src/core/config.h (sections 5-5D) + web_src/js/04-live-inputs.js (labels, units)",
+ "_format": {
+  "ecm.maps": "[key, byte offset, length (0 = N/A), bit mask (0xFF = analog), scale, offset]",
+  "abs.maps": "values [key, offset, length, scale, add]; states [key, offset, mask]",
+  "bcm.maps": "voltage [offset, length, scale]; states [key, offset, mask]",
+  "gen.modules": "layout items [key, kind, bytes, offset, mask, scale]"
+ },
+ "ecm": {
+  "maps": {
+   "M8": [
+    ["battery_voltage", 0, 1, 255, 0.1, 0.0],
+    ["map_kpa", 1, 2, 255, 0.03125, 0.0],
+    ["map_volts", 17, 1, 255, 0.019531, 0.0],
+    ["engine_temperature", 8, 1, 255, 1.0, -16.0],
+    ["engine_temperature_sensor", 13, 1, 255, 0.019531, 0.0],
+    ["intake_air_temperature", 11, 1, 255, 1.0, -40.0],
+    ["intake_air_temperature_sensor", 14, 1, 255, 0.019531, 0.0],
+    ["throttle_position", 5, 1, 255, 0.4545, 0.0],
+    ["throttle_position_sensor_1", 19, 1, 255, 0.019531, 0.0],
+    ["throttle_position_sensor_2", 20, 1, 255, 0.019531, 0.0],
+    ["twistgrip_position", 6, 1, 255, 0.3922, 0.0],
+    ["twistgrip_sensor_1", 21, 1, 255, 0.019531, 0.0],
+    ["twistgrip_sensor_2", 22, 1, 255, 0.019531, 0.0],
+    ["idle_set_speed", 23, 1, 255, 8.0, 0.0],
+    ["engine_speed", 24, 2, 255, 1.0, 0.0],
+    ["vehicle_speed", 60, 1, 255, 1.0, 0.0],
+    ["front_closed_loop_integrator", 54, 1, 255, 0.78125, 0.0],
+    ["rear_closed_loop_integrator", 55, 1, 255, 0.78125, 0.0],
+    ["front_adaptive_fuel_value", 56, 1, 255, 0.78125, 0.0],
+    ["rear_adaptive_fuel_value", 57, 1, 255, 0.78125, 0.0],
+    ["front_oxygen_sensor", 52, 1, 255, 0.02, 0.0],
+    ["rear_oxygen_sensor", 53, 1, 255, 0.02, 0.0],
+    ["injector_time_front", 30, 2, 255, 0.004, 0.0],
+    ["injector_time_rear", 32, 2, 255, 0.004, 0.0],
+    ["spark_advance_front", 29, 1, 255, 0.5, 0.0],
+    ["spark_advance_rear", 28, 1, 255, 0.5, 0.0],
+    ["front_spark_knock_retard", 42, 1, 255, 0.25, 0.0],
+    ["rear_spark_knock_retard", 43, 1, 255, 0.25, 0.0],
+    ["idle_air_control_steps", 71, 1, 255, 1.0, 0.0],
+    ["run_mode_flag", 72, 1, 1, 1.0, 0.0],
+    ["tssm_security_state", 0, 0, 0, 0.0, 0.0],
+    ["bank_angle_sensor_mode", 71, 1, 8, 1.0, 0.0],
+    ["neutral_switch_input", 72, 1, 16, 1.0, 0.0],
+    ["clutch_lever_switch_state", 72, 1, 8, 1.0, 0.0],
+    ["gear_position", 0, 0, 0, 0.0, 0.0],
+    ["cruise_brake_input", 0, 0, 0, 0.0, 0.0],
+    ["cruise_set", 0, 0, 0, 0.0, 0.0],
+    ["cruise_res", 0, 0, 0, 0.0, 0.0],
+    ["cruise_enable_switch", 0, 0, 0, 0.0, 0.0],
+    ["cruise_mode", 0, 0, 0, 0.0, 0.0],
+    ["cruise_rolloff_input", 0, 0, 0, 0.0, 0.0]
+   ],
+   "TC_ETC": [
+    ["battery_voltage", 0, 1, 255, 0.1, 0.0],
+    ["map_kpa", 1, 1, 255, 0.369, 10.3],
+    ["map_volts", 15, 1, 255, 0.019531, 0.0],
+    ["engine_temperature", 6, 1, 255, 1.0, -16.0],
+    ["engine_temperature_sensor", 11, 1, 255, 0.019531, 0.0],
+    ["intake_air_temperature", 9, 1, 255, 1.0, -16.0],
+    ["intake_air_temperature_sensor", 12, 1, 255, 0.019531, 0.0],
+    ["throttle_position", 3, 1, 255, 0.4545, 0.0],
+    ["throttle_position_sensor_1", 17, 1, 255, 0.019531, 0.0],
+    ["throttle_position_sensor_2", 18, 1, 255, 0.019531, 0.0],
+    ["twistgrip_position", 4, 1, 255, 0.3922, 0.0],
+    ["twistgrip_sensor_1", 19, 1, 255, 0.019531, 0.0],
+    ["twistgrip_sensor_2", 20, 1, 255, 0.019531, 0.0],
+    ["idle_set_speed", 21, 1, 255, 8.0, 0.0],
+    ["engine_speed", 22, 2, 255, 1.0, 0.0],
+    ["vehicle_speed", 58, 1, 255, 1.0, 0.0],
+    ["front_closed_loop_integrator", 52, 1, 255, 0.78125, 0.0],
+    ["rear_closed_loop_integrator", 53, 1, 255, 0.78125, 0.0],
+    ["front_adaptive_fuel_value", 54, 1, 255, 0.78125, 0.0],
+    ["rear_adaptive_fuel_value", 55, 1, 255, 0.78125, 0.0],
+    ["front_oxygen_sensor", 50, 1, 255, 0.02, 0.0],
+    ["rear_oxygen_sensor", 51, 1, 255, 0.02, 0.0],
+    ["injector_time_front", 28, 2, 255, 0.004, 0.0],
+    ["injector_time_rear", 30, 2, 255, 0.004, 0.0],
+    ["spark_advance_front", 27, 1, 255, 0.5, 0.0],
+    ["spark_advance_rear", 26, 1, 255, 0.5, 0.0],
+    ["front_spark_knock_retard", 40, 1, 255, 0.25, 0.0],
+    ["rear_spark_knock_retard", 41, 1, 255, 0.25, 0.0],
+    ["idle_air_control_steps", 69, 1, 255, 1.0, 0.0],
+    ["run_mode_flag", 70, 1, 1, 1.0, 0.0],
+    ["tssm_security_state", 27, 1, 128, 1.0, 0.0],
+    ["bank_angle_sensor_mode", 71, 1, 8, 1.0, 0.0],
+    ["neutral_switch_input", 70, 1, 16, 1.0, 0.0],
+    ["clutch_lever_switch_state", 70, 1, 8, 1.0, 0.0],
+    ["gear_position", 59, 1, 255, 1.0, 0.0],
+    ["cruise_brake_input", 56, 1, 1, 1.0, 0.0],
+    ["cruise_set", 56, 1, 2, 1.0, 0.0],
+    ["cruise_res", 56, 1, 4, 1.0, 0.0],
+    ["cruise_enable_switch", 56, 1, 16, 1.0, 0.0],
+    ["cruise_mode", 56, 1, 32, 1.0, 0.0],
+    ["cruise_rolloff_input", 56, 1, 8, 1.0, 0.0]
+   ],
+   "TC_CABLE": [
+    ["battery_voltage", 0, 1, 255, 0.1, 0.0],
+    ["map_kpa", 1, 1, 255, 0.369, 10.3],
+    ["map_volts", 15, 1, 255, 0.019531, 0.0],
+    ["engine_temperature", 6, 1, 255, 1.0, -16.0],
+    ["engine_temperature_sensor", 11, 1, 255, 0.019531, 0.0],
+    ["intake_air_temperature", 9, 1, 255, 1.0, -16.0],
+    ["intake_air_temperature_sensor", 12, 1, 255, 0.019531, 0.0],
+    ["throttle_position", 3, 1, 255, 0.4545, 0.0],
+    ["throttle_position_sensor_1", 16, 1, 255, 0.019531, 0.0],
+    ["throttle_position_sensor_2", 0, 0, 255, 0.0, 0.0],
+    ["twistgrip_position", 0, 0, 255, 0.0, 0.0],
+    ["twistgrip_sensor_1", 0, 0, 255, 0.0, 0.0],
+    ["twistgrip_sensor_2", 0, 0, 255, 0.0, 0.0],
+    ["idle_set_speed", 21, 1, 255, 8.0, 0.0],
+    ["engine_speed", 22, 2, 255, 1.0, 0.0],
+    ["vehicle_speed", 58, 1, 255, 1.0, 0.0],
+    ["front_closed_loop_integrator", 52, 1, 255, 0.78125, 0.0],
+    ["rear_closed_loop_integrator", 53, 1, 255, 0.78125, 0.0],
+    ["front_adaptive_fuel_value", 54, 1, 255, 0.78125, 0.0],
+    ["rear_adaptive_fuel_value", 55, 1, 255, 0.78125, 0.0],
+    ["front_oxygen_sensor", 50, 1, 255, 0.02, 0.0],
+    ["rear_oxygen_sensor", 51, 1, 255, 0.02, 0.0],
+    ["injector_time_front", 28, 2, 255, 0.004, 0.0],
+    ["injector_time_rear", 30, 2, 255, 0.004, 0.0],
+    ["spark_advance_front", 27, 1, 255, 0.5, 0.0],
+    ["spark_advance_rear", 26, 1, 255, 0.5, 0.0],
+    ["front_spark_knock_retard", 40, 1, 255, 0.25, 0.0],
+    ["rear_spark_knock_retard", 41, 1, 255, 0.25, 0.0],
+    ["idle_air_control_steps", 69, 1, 255, 1.0, 0.0],
+    ["run_mode_flag", 70, 1, 1, 1.0, 0.0],
+    ["tssm_security_state", 27, 1, 128, 1.0, 0.0],
+    ["bank_angle_sensor_mode", 71, 1, 8, 1.0, 0.0],
+    ["neutral_switch_input", 70, 1, 16, 1.0, 0.0],
+    ["clutch_lever_switch_state", 70, 1, 8, 1.0, 0.0],
+    ["gear_position", 59, 1, 255, 1.0, 0.0],
+    ["cruise_brake_input", 0, 0, 0, 0.0, 0.0],
+    ["cruise_set", 0, 0, 0, 0.0, 0.0],
+    ["cruise_res", 0, 0, 0, 0.0, 0.0],
+    ["cruise_enable_switch", 0, 0, 0, 0.0, 0.0],
+    ["cruise_mode", 0, 0, 0, 0.0, 0.0],
+    ["cruise_rolloff_input", 0, 0, 0, 0.0, 0.0]
+   ],
+   "XL": [
+    ["battery_voltage", 0, 1, 255, 0.1, 0.0],
+    ["map_kpa", 1, 1, 255, 0.369, 10.3],
+    ["map_volts", 15, 1, 255, 0.019531, 0.0],
+    ["engine_temperature", 6, 1, 255, 1.0, -16.0],
+    ["engine_temperature_sensor", 11, 1, 255, 0.019531, 0.0],
+    ["intake_air_temperature", 9, 1, 255, 1.0, -16.0],
+    ["intake_air_temperature_sensor", 12, 1, 255, 0.019531, 0.0],
+    ["throttle_position", 3, 1, 255, 0.4545, 0.0],
+    ["throttle_position_sensor_1", 16, 1, 255, 0.019531, 0.0],
+    ["throttle_position_sensor_2", 0, 0, 255, 0.0, 0.0],
+    ["twistgrip_position", 0, 0, 255, 0.0, 0.0],
+    ["twistgrip_sensor_1", 0, 0, 255, 0.0, 0.0],
+    ["twistgrip_sensor_2", 0, 0, 255, 0.0, 0.0],
+    ["idle_set_speed", 21, 1, 255, 8.0, 0.0],
+    ["engine_speed", 22, 2, 255, 1.0, 0.0],
+    ["vehicle_speed", 58, 1, 255, 1.0, 0.0],
+    ["front_closed_loop_integrator", 52, 1, 255, 0.78125, 0.0],
+    ["rear_closed_loop_integrator", 53, 1, 255, 0.78125, 0.0],
+    ["front_adaptive_fuel_value", 54, 1, 255, 0.78125, 0.0],
+    ["rear_adaptive_fuel_value", 55, 1, 255, 0.78125, 0.0],
+    ["front_oxygen_sensor", 50, 1, 255, 0.02, 0.0],
+    ["rear_oxygen_sensor", 51, 1, 255, 0.02, 0.0],
+    ["injector_time_front", 28, 2, 255, 0.004, 0.0],
+    ["injector_time_rear", 30, 2, 255, 0.004, 0.0],
+    ["spark_advance_front", 27, 1, 255, 0.5, 0.0],
+    ["spark_advance_rear", 26, 1, 255, 0.5, 0.0],
+    ["front_spark_knock_retard", 40, 1, 255, 0.25, 0.0],
+    ["rear_spark_knock_retard", 41, 1, 255, 0.25, 0.0],
+    ["idle_air_control_steps", 69, 1, 255, 1.0, 0.0],
+    ["run_mode_flag", 70, 1, 1, 1.0, 0.0],
+    ["tssm_security_state", 27, 1, 128, 1.0, 0.0],
+    ["bank_angle_sensor_mode", 71, 1, 8, 1.0, 0.0],
+    ["neutral_switch_input", 0, 0, 0, 0.0, 0.0],
+    ["clutch_lever_switch_state", 0, 0, 0, 0.0, 0.0],
+    ["gear_position", 0, 0, 0, 0.0, 0.0],
+    ["cruise_brake_input", 0, 0, 0, 0.0, 0.0],
+    ["cruise_set", 0, 0, 0, 0.0, 0.0],
+    ["cruise_res", 0, 0, 0, 0.0, 0.0],
+    ["cruise_enable_switch", 0, 0, 0, 0.0, 0.0],
+    ["cruise_mode", 0, 0, 0, 0.0, 0.0],
+    ["cruise_rolloff_input", 0, 0, 0, 0.0, 0.0]
+   ]
+  },
+  "first_flag_index": 29,
+  "prefix_rules": [
+   ["32107", "M8"],
+   ["32109", "TC_ETC"],
+   ["410", "TC_ETC"],
+   ["325", "TC_ETC"],
+   ["324", "TC_ETC"],
+   ["329", "XL"],
+   ["67", "M8"],
+   ["64", "M8"]
+  ],
+  "default_family": "TC_ETC",
+  "unknown_family_map": "M8",
+  "cable_numeric_limit": 300,
+  "params": [
+   {
+    "key": "battery_voltage",
+    "label": "Battery Voltage",
+    "unit": "V",
+    "decimals": 2
+   },
+   {
+    "key": "map_kpa",
+    "label": "MAP Pressure",
+    "unit": "kPa",
+    "decimals": 2
+   },
+   {
+    "key": "map_volts",
+    "label": "MAP Sensor Voltage",
+    "unit": "V",
+    "decimals": 2
+   },
+   {
+    "key": "engine_temperature",
+    "label": "Engine Temperature",
+    "unit": "°C",
+    "decimals": 1
+   },
+   {
+    "key": "engine_temperature_sensor",
+    "label": "Engine Temp. Sensor Voltage",
+    "unit": "V",
+    "decimals": 2
+   },
+   {
+    "key": "intake_air_temperature",
+    "label": "Intake Air Temperature (IAT)",
+    "unit": "°C",
+    "decimals": 1
+   },
+   {
+    "key": "intake_air_temperature_sensor",
+    "label": "Intake Air Temp. Sensor Voltage",
+    "unit": "V",
+    "decimals": 2
+   },
+   {
+    "key": "throttle_position",
+    "label": "Throttle Position",
+    "unit": "%",
+    "decimals": 2
+   },
+   {
+    "key": "throttle_position_sensor_1",
+    "label": "Throttle Position Sensor 1 (TPS1)",
+    "unit": "V",
+    "decimals": 2
+   },
+   {
+    "key": "throttle_position_sensor_2",
+    "label": "Throttle Position Sensor 2 (TPS2)",
+    "unit": "V",
+    "decimals": 2
+   },
+   {
+    "key": "twistgrip_position",
+    "label": "Twistgrip Position",
+    "unit": "%",
+    "decimals": 2
+   },
+   {
+    "key": "twistgrip_sensor_1",
+    "label": "Twistgrip Sensor 1 (TGS1)",
+    "unit": "V",
+    "decimals": 2
+   },
+   {
+    "key": "twistgrip_sensor_2",
+    "label": "Twistgrip Sensor 2 (TGS2)",
+    "unit": "V",
+    "decimals": 2
+   },
+   {
+    "key": "idle_set_speed",
+    "label": "Idle Set Speed",
+    "unit": "RPM",
+    "decimals": 0
+   },
+   {
+    "key": "engine_speed",
+    "label": "Engine Speed",
+    "unit": "RPM",
+    "decimals": 0
+   },
+   {
+    "key": "vehicle_speed",
+    "label": "Vehicle Speed",
+    "unit": "km/h",
+    "decimals": 0
+   },
+   {
+    "key": "front_closed_loop_integrator",
+    "label": "Front Closed Loop Integrator",
+    "unit": "%",
+    "decimals": 2
+   },
+   {
+    "key": "rear_closed_loop_integrator",
+    "label": "Rear Closed Loop Integrator",
+    "unit": "%",
+    "decimals": 2
+   },
+   {
+    "key": "front_adaptive_fuel_value",
+    "label": "Front Adaptive Fuel Value (AFV)",
+    "unit": "%",
+    "decimals": 2
+   },
+   {
+    "key": "rear_adaptive_fuel_value",
+    "label": "Rear Adaptive Fuel Value (AFV)",
+    "unit": "%",
+    "decimals": 2
+   },
+   {
+    "key": "front_oxygen_sensor",
+    "label": "Front Oxygen Sensor (O2)",
+    "unit": "V",
+    "decimals": 2
+   },
+   {
+    "key": "rear_oxygen_sensor",
+    "label": "Rear Oxygen Sensor (O2)",
+    "unit": "V",
+    "decimals": 2
+   },
+   {
+    "key": "injector_time_front",
+    "label": "Injector Time Front",
+    "unit": "ms",
+    "decimals": 2
+   },
+   {
+    "key": "injector_time_rear",
+    "label": "Injector Time Rear",
+    "unit": "ms",
+    "decimals": 2
+   },
+   {
+    "key": "spark_advance_front",
+    "label": "Spark Advance Front",
+    "unit": "deg",
+    "decimals": 2
+   },
+   {
+    "key": "spark_advance_rear",
+    "label": "Spark Advance Rear",
+    "unit": "deg",
+    "decimals": 2
+   },
+   {
+    "key": "front_spark_knock_retard",
+    "label": "Front Spark Knock Retard",
+    "unit": "deg",
+    "decimals": 1
+   },
+   {
+    "key": "rear_spark_knock_retard",
+    "label": "Rear Spark Knock Retard",
+    "unit": "deg",
+    "decimals": 1
+   },
+   {
+    "key": "idle_air_control_steps",
+    "label": "Idle Air Control Steps (IAC)",
+    "unit": "steps",
+    "decimals": 0
+   },
+   {
+    "key": "run_mode_flag",
+    "label": "Run Mode Flag",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "tssm_security_state",
+    "label": "TSSM Security State",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "bank_angle_sensor_mode",
+    "label": "Bank Angle Sensor Mode",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "neutral_switch_input",
+    "label": "Neutral Switch Input",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "clutch_lever_switch_state",
+    "label": "Clutch Lever Switch State",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "gear_position",
+    "label": "Gear Position",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "cruise_brake_input",
+    "label": "Cruise Brake Input",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "cruise_set",
+    "label": "Cruise Set Switch",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "cruise_res",
+    "label": "Cruise Resume Switch",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "cruise_enable_switch",
+    "label": "Cruise Enable Switch",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "cruise_mode",
+    "label": "Cruise Mode",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "cruise_rolloff_input",
+    "label": "Cruise Roll-Off Input",
+    "unit": "",
+    "discrete": true
+   }
+  ]
+ },
+ "abs": {
+  "maps": {
+   "A": {
+    "values": [
+     ["front_wheel_speed", 0, 2, 0.0078, 0.0],
+     ["rear_wheel_speed", 2, 2, 0.0078, 0.0],
+     ["vehicle_speed", 5, 2, 0.0156, 0.0],
+     ["front_actuator_current", 8, 2, 0.0156, 0.0],
+     ["rear_actuator_current", 10, 2, 0.0156, 0.0],
+     ["front_actuator_voltage", 15, 2, 0.000977, 0.0],
+     ["rear_actuator_voltage", 17, 2, 0.000977, 0.0]
+    ],
+    "states": [
+     ["abs_enabled", 4, 8],
+     ["abs_failed", 4, 2],
+     ["abs_active", 4, 4],
+     ["rear_wheel_sensor_fault", 4, 64],
+     ["front_wheel_sensor_fault", 4, 128],
+     ["front_brake_switch", 4, 32],
+     ["rear_brake_switch", 4, 16],
+     ["rear_actuator", 12, 4],
+     ["front_actuator", 12, 8],
+     ["rear_release_solenoid", 12, 16],
+     ["rear_apply_solenoid", 12, 32],
+     ["front_release_solenoid", 12, 64],
+     ["front_apply_solenoid", 12, 128]
+    ]
+   },
+   "B": {
+    "values": [
+     ["front_wheel_speed", 0, 1, 1.0, 0.0],
+     ["rear_wheel_speed", 1, 1, 1.0, 0.0],
+     ["abs_ecu_module_voltage", 3, 1, 0.08, 0.0]
+    ],
+    "states": [
+     ["rear_wheel_sensor_fault", 4, 64],
+     ["front_wheel_sensor_fault", 4, 128],
+     ["front_brake_switch", 4, 32],
+     ["rear_brake_switch", 4, 16],
+     ["abs_active", 4, 8],
+     ["pump_motor_status", 2, 2],
+     ["front_inlet_status", 2, 4],
+     ["front_outlet_status", 2, 8],
+     ["rear_inlet_status", 2, 16],
+     ["rear_outlet_status", 2, 32]
+    ]
+   },
+   "C": {
+    "values": [
+     ["front_wheel_speed", 0, 1, 1.0, 0.0],
+     ["rear_wheel_speed", 1, 1, 1.0, 0.0],
+     ["abs_ecu_module_voltage", 3, 1, 0.08, 0.0],
+     ["front_master_cylinder_pressure", 11, 2, 3.125, 0.0],
+     ["rear_master_cylinder_pressure", 13, 2, 3.125, 0.0],
+     ["front_caliper_circuit_pressure", 15, 2, 3.125, 0.0],
+     ["rear_caliper_circuit_pressure", 17, 2, 3.125, 0.0]
+    ],
+    "states": [
+     ["rear_wheel_sensor_fault", 4, 64],
+     ["front_wheel_sensor_fault", 4, 128],
+     ["front_brake_switch", 4, 32],
+     ["rear_brake_switch", 4, 16],
+     ["abs_active", 4, 8],
+     ["pump_motor_status", 2, 2],
+     ["front_inlet_status", 2, 4],
+     ["front_outlet_status", 2, 8],
+     ["rear_inlet_status", 2, 16],
+     ["rear_outlet_status", 2, 32]
+    ]
+   },
+   "D": {
+    "values": [
+     ["front_wheel_speed", 0, 1, 1.0, 0.0],
+     ["rear_wheel_speed", 1, 1, 1.0, 0.0],
+     ["rear_right_wheel_speed", 19, 1, 1.0, 0.0],
+     ["abs_ecu_module_voltage", 3, 1, 0.08, 0.0],
+     ["front_master_cylinder_pressure", 11, 2, 3.125, 0.0],
+     ["rear_master_cylinder_pressure", 13, 2, 3.125, 0.0],
+     ["front_caliper_circuit_pressure", 15, 2, 3.125, 0.0],
+     ["rear_caliper_circuit_pressure", 17, 2, 3.125, 0.0]
+    ],
+    "states": [
+     ["front_wheel_sensor_fault", 4, 128],
+     ["rear_wheel_sensor_fault", 4, 64],
+     ["rear_right_wheel_sensor_fault", 4, 1],
+     ["front_brake_switch", 4, 32],
+     ["rear_brake_switch", 4, 16],
+     ["abs_active", 4, 8],
+     ["pump_motor_status", 2, 2],
+     ["front_inlet_status", 2, 4],
+     ["front_outlet_status", 2, 8],
+     ["rear_inlet_status", 2, 16],
+     ["rear_outlet_status", 2, 32],
+     ["rear_right_inlet_status", 2, 64],
+     ["rear_right_outlet_status", 2, 128]
+    ]
+   }
+  },
+  "rules": [
+   ["40662-11", "A"],
+   ["41100036", "A"],
+   ["48342-12", "B"],
+   ["41100060", "B"],
+   ["41100097", "B"],
+   ["41100012", "C"],
+   ["41100062", "C"],
+   ["41100106", "C"],
+   ["41100089", "D"]
+  ],
+  "default_family": "C",
+  "state_text": {
+   "abs_enabled": ["Yes", "No"],
+   "abs_failed": ["Yes", "No"],
+   "abs_active": ["Yes", "No"],
+   "front_wheel_sensor_fault": ["Yes", "No"],
+   "rear_wheel_sensor_fault": ["Yes", "No"],
+   "rear_right_wheel_sensor_fault": ["Yes", "No"],
+   "front_brake_switch": ["On", "Off"],
+   "rear_brake_switch": ["On", "Off"],
+   "pump_motor_status": ["On", "Off"],
+   "front_inlet_status": ["On", "Off"],
+   "front_outlet_status": ["On", "Off"],
+   "rear_inlet_status": ["On", "Off"],
+   "rear_outlet_status": ["On", "Off"],
+   "rear_right_inlet_status": ["On", "Off"],
+   "rear_right_outlet_status": ["On", "Off"],
+   "front_actuator": ["On", "Off"],
+   "rear_actuator": ["On", "Off"],
+   "front_release_solenoid": ["On", "Off"],
+   "front_apply_solenoid": ["On", "Off"],
+   "rear_release_solenoid": ["On", "Off"],
+   "rear_apply_solenoid": ["On", "Off"]
+  },
+  "params": [
+   {
+    "key": "front_wheel_speed",
+    "label": "Front Wheel Speed",
+    "unit": "km/h",
+    "decimals": 2
+   },
+   {
+    "key": "rear_wheel_speed",
+    "label": "Rear Wheel Speed",
+    "unit": "km/h",
+    "decimals": 2
+   },
+   {
+    "key": "rear_right_wheel_speed",
+    "label": "Rear Right Wheel Speed",
+    "unit": "km/h",
+    "decimals": 2
+   },
+   {
+    "key": "vehicle_speed",
+    "label": "Vehicle Speed",
+    "unit": "km/h",
+    "decimals": 2
+   },
+   {
+    "key": "abs_ecu_module_voltage",
+    "label": "Battery Voltage",
+    "unit": "V",
+    "decimals": 2
+   },
+   {
+    "key": "front_actuator_current",
+    "label": "Front Actuator Power",
+    "unit": "A",
+    "decimals": 2
+   },
+   {
+    "key": "rear_actuator_current",
+    "label": "Rear Actuator Power",
+    "unit": "A",
+    "decimals": 2
+   },
+   {
+    "key": "front_actuator_voltage",
+    "label": "Front Actuator Volts",
+    "unit": "V",
+    "decimals": 2
+   },
+   {
+    "key": "rear_actuator_voltage",
+    "label": "Rear Actuator Volts",
+    "unit": "V",
+    "decimals": 2
+   },
+   {
+    "key": "front_master_cylinder_pressure",
+    "label": "Front Master Cylinder Pressure",
+    "unit": "kPa",
+    "decimals": 1
+   },
+   {
+    "key": "rear_master_cylinder_pressure",
+    "label": "Rear Master Cylinder Pressure",
+    "unit": "kPa",
+    "decimals": 1
+   },
+   {
+    "key": "front_caliper_circuit_pressure",
+    "label": "Front Caliper Circuit Pressure",
+    "unit": "kPa",
+    "decimals": 1
+   },
+   {
+    "key": "rear_caliper_circuit_pressure",
+    "label": "Rear Caliper Circuit Pressure",
+    "unit": "kPa",
+    "decimals": 1
+   },
+   {
+    "key": "abs_enabled",
+    "label": "ABS Enabled",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "abs_failed",
+    "label": "ABS Failed",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "abs_active",
+    "label": "ABS Active",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "front_wheel_sensor_fault",
+    "label": "Front Wheel Speed Sensor Fault",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "rear_wheel_sensor_fault",
+    "label": "Rear Wheel Speed Sensor Fault",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "rear_right_wheel_sensor_fault",
+    "label": "Rear Right Wheel Speed Sensor Fault",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "front_brake_switch",
+    "label": "Front Brake Switch",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "rear_brake_switch",
+    "label": "Rear Brake Switch",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "pump_motor_status",
+    "label": "Pump Motor Status",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "front_inlet_status",
+    "label": "Front Inlet Status",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "front_outlet_status",
+    "label": "Front Outlet Status",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "rear_inlet_status",
+    "label": "Rear Inlet Status",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "rear_outlet_status",
+    "label": "Rear Outlet Status",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "rear_right_inlet_status",
+    "label": "Rear Right Inlet Status",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "rear_right_outlet_status",
+    "label": "Rear Right Outlet Status",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "front_actuator",
+    "label": "Front Actuator",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "rear_actuator",
+    "label": "Rear Actuator",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "front_release_solenoid",
+    "label": "Front Release Solenoid",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "front_apply_solenoid",
+    "label": "Front Apply Solenoid",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "rear_release_solenoid",
+    "label": "Rear Release Solenoid",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "rear_apply_solenoid",
+    "label": "Rear Apply Solenoid",
+    "unit": "",
+    "discrete": true
+   }
+  ]
+ },
+ "bcm": {
+  "maps": {
+   "A": {
+    "voltage": [16, 1, 0.1],
+    "states": [
+     ["oil_pressure_input_lamp", 1, 4],
+     ["rear_brake_switch", 1, 16],
+     ["neutral_switch_input", 1, 32],
+     ["hi_beam_input", 2, 2],
+     ["horn_input", 2, 4],
+     ["left_turn_switch_input", 2, 8],
+     ["hazard_switch_input", 2, 16],
+     ["clutch_switch_input", 2, 32],
+     ["trip_switch_status", 3, 1],
+     ["run_mode_flag", 3, 2],
+     ["start_input", 3, 4],
+     ["right_turn_switch_input", 3, 8],
+     ["front_brake_switch", 3, 16],
+     ["switched_power", 4, 1],
+     ["accessory_power", 4, 2],
+     ["fuel_pump", 4, 4],
+     ["low_beam", 4, 16],
+     ["high_beam", 4, 32],
+     ["horn", 5, 1],
+     ["rear_right_turn", 5, 2],
+     ["rear_left_turn", 5, 4],
+     ["brake_lamp", 5, 8],
+     ["run_position_lights", 5, 16],
+     ["front_right_turn", 5, 64],
+     ["system_power", 5, 128],
+     ["front_left_turn", 7, 128],
+     ["tip_over_state", 27, 32],
+     ["sidecar_triglide_mode_flag", 27, 64]
+    ]
+   },
+   "B": {
+    "voltage": [16, 1, 0.1],
+    "states": [
+     ["oil_pressure_input_lamp", 1, 4],
+     ["rear_brake_switch", 1, 16],
+     ["neutral_switch_input", 1, 32],
+     ["hi_beam_input", 2, 2],
+     ["horn_input", 2, 4],
+     ["left_turn_switch_input", 2, 8],
+     ["hazard_switch_input", 2, 16],
+     ["clutch_switch_input", 2, 32],
+     ["trip_switch_status", 3, 1],
+     ["run_mode_flag", 3, 2],
+     ["start_input", 3, 4],
+     ["right_turn_switch_input", 3, 8],
+     ["front_brake_switch", 3, 16],
+     ["switched_power", 4, 1],
+     ["accessory_power", 4, 2],
+     ["fuel_pump", 4, 4],
+     ["low_beam", 4, 16],
+     ["high_beam", 4, 32],
+     ["horn", 5, 1],
+     ["rear_right_turn", 5, 2],
+     ["rear_left_turn", 5, 4],
+     ["brake_lamp", 5, 8],
+     ["run_position_lights", 5, 16],
+     ["front_right_turn", 5, 64],
+     ["system_power", 5, 128],
+     ["front_left_turn", 7, 128],
+     ["tip_over_state", 27, 32]
+    ]
+   },
+   "C": {
+    "voltage": [16, 1, 0.1],
+    "states": [
+     ["oil_pressure_input_lamp", 1, 4],
+     ["rear_brake_switch", 1, 16],
+     ["neutral_switch_input", 1, 32],
+     ["hi_beam_input", 2, 2],
+     ["horn_input", 2, 4],
+     ["left_turn_switch_input", 2, 8],
+     ["hazard_switch_input", 2, 16],
+     ["clutch_switch_input", 2, 32],
+     ["trip_switch_status", 3, 1],
+     ["run_mode_flag", 3, 2],
+     ["start_input", 3, 4],
+     ["right_turn_switch_input", 3, 8],
+     ["front_brake_switch", 3, 16],
+     ["accessory_power", 4, 2],
+     ["fuel_pump", 4, 4],
+     ["starter_relay_enable_output", 4, 8],
+     ["low_beam", 4, 16],
+     ["high_beam", 4, 32],
+     ["horn", 5, 1],
+     ["rear_right_turn", 5, 2],
+     ["rear_left_turn", 5, 4],
+     ["brake_lamp", 5, 8],
+     ["run_position_lights", 5, 16],
+     ["front_right_turn", 5, 64],
+     ["system_power", 5, 128],
+     ["front_left_turn", 7, 128],
+     ["accel_axis", 27, 16],
+     ["tip_over_state", 27, 32],
+     ["low_beam_switch", 2, 1],
+     ["aux_police_front_lts", 4, 1]
+    ]
+   },
+   "D": {
+    "voltage": [16, 1, 0.1],
+    "states": [
+     ["rear_brake_switch", 1, 16],
+     ["hi_beam_input", 2, 2],
+     ["horn_input", 2, 4],
+     ["left_turn_switch_input", 2, 8],
+     ["hazard_switch_input", 2, 16],
+     ["trip_switch_status", 3, 1],
+     ["run_mode_flag", 3, 2],
+     ["start_input", 3, 4],
+     ["right_turn_switch_input", 3, 8],
+     ["front_brake_switch", 3, 16],
+     ["switched_power", 4, 1],
+     ["accessory_power", 4, 2],
+     ["low_beam", 4, 16],
+     ["high_beam", 4, 32],
+     ["horn", 5, 1],
+     ["rear_right_turn", 5, 2],
+     ["rear_left_turn", 5, 4],
+     ["brake_lamp", 5, 8],
+     ["run_position_lights", 5, 16],
+     ["front_right_turn", 5, 64],
+     ["system_power", 5, 128],
+     ["front_left_turn", 7, 128],
+     ["tip_over_state", 27, 32],
+     ["off_switch_input", 3, 32],
+     ["coolant_pump", 4, 8]
+    ]
+   },
+   "E": {
+    "voltage": [6, 2, 0.0004],
+    "states": [
+     ["rear_brake_switch", 0, 32],
+     ["neutral_switch_input", 0, 64],
+     ["fuel_pump", 2, 16],
+     ["low_beam", 3, 8],
+     ["high_beam", 3, 4],
+     ["horn", 3, 32],
+     ["rear_right_turn", 3, 2],
+     ["rear_left_turn", 3, 1],
+     ["run_position_lights", 3, 64],
+     ["front_right_turn", 2, 128],
+     ["front_left_turn", 2, 64],
+     ["tip_over_state", 47, 32]
+    ]
+   }
+  },
+  "rules": [
+   ["69991-11", "A"],
+   ["69991-11B", "A"],
+   ["69991-11C", "A"],
+   ["69992-12", "A"],
+   ["69993-11", "A"],
+   ["69993-11B", "A"],
+   ["69993-11C", "A"],
+   ["69994-12", "A"],
+   ["69996-12", "A"],
+   ["69997-11B", "A"],
+   ["69997-11C", "A"],
+   ["69992-12A", "B"],
+   ["69992-12B", "B"],
+   ["69994-12A", "B"],
+   ["69994-12B", "B"],
+   ["69994-12C", "B"],
+   ["69996-12A", "B"],
+   ["69996-12B", "B"],
+   ["41000341", "B"],
+   ["41000342", "B"],
+   ["41000349", "B"],
+   ["41000350", "B"],
+   ["41000341B", "B"],
+   ["41000342B", "B"],
+   ["41000348", "B"],
+   ["41000348B", "B"],
+   ["41000349B", "B"],
+   ["41000350B", "B"],
+   ["41000351", "B"],
+   ["41000351B", "B"],
+   ["41000341E", "B"],
+   ["41000342E", "B"],
+   ["41000349E", "B"],
+   ["41000350E", "B"],
+   ["41000351E", "B"],
+   ["41000351F", "B"],
+   ["41000350F", "B"],
+   ["41000349F", "B"],
+   ["41000348F", "B"],
+   ["41000342F", "B"],
+   ["41000341F", "B"],
+   ["41000168", "C"],
+   ["41000169", "C"],
+   ["41000663", "D"],
+   ["41000662", "D"],
+   ["41000674", "E"],
+   ["41000675", "E"],
+   ["41000678", "E"],
+   ["41000679", "E"],
+   ["41001169", "E"],
+   ["41001170", "E"],
+   ["41001171", "E"],
+   ["41001172", "E"],
+   ["41001169A", "E"],
+   ["41001170A", "E"],
+   ["41001171A", "E"],
+   ["41001172A", "E"]
+  ],
+  "default_family": "E",
+  "unmatched_long_family": "E",
+  "unmatched_short_family": "B",
+  "unmatched_long_min_length": 48,
+  "state_text": {
+   "oil_pressure_input_lamp": ["on", "off"],
+   "rear_brake_switch": ["on", "off"],
+   "neutral_switch_input": ["In Neutral", "Not In Neutral"],
+   "hi_beam_input": ["on", "off"],
+   "horn_input": ["on", "off"],
+   "left_turn_switch_input": ["on", "off"],
+   "hazard_switch_input": ["on", "off"],
+   "clutch_switch_input": ["Pulled In", "Released"],
+   "trip_switch_status": ["Pressed", "Released"],
+   "run_mode_flag": ["on", "off"],
+   "start_input": ["on", "off"],
+   "right_turn_switch_input": ["on", "off"],
+   "front_brake_switch": ["on", "off"],
+   "switched_power": ["on", "off"],
+   "accessory_power": ["on", "off"],
+   "fuel_pump": ["on", "off"],
+   "low_beam": ["on", "off"],
+   "high_beam": ["on", "off"],
+   "horn": ["on", "off"],
+   "rear_right_turn": ["on", "off"],
+   "rear_left_turn": ["on", "off"],
+   "brake_lamp": ["on", "off"],
+   "run_position_lights": ["on", "off"],
+   "front_right_turn": ["on", "off"],
+   "system_power": ["on", "off"],
+   "front_left_turn": ["on", "off"],
+   "tip_over_state": ["Tipped", "Upright"],
+   "sidecar_triglide_mode_flag": ["Yes", "No"],
+   "starter_relay_enable_output": ["on", "off"],
+   "accel_axis": ["Z Axis", "Y Axis"],
+   "low_beam_switch": ["on", "off"],
+   "aux_police_front_lts": ["Active", "Inactive"],
+   "off_switch_input": ["on", "off"],
+   "coolant_pump": ["on", "off"]
+  },
+  "params": [
+   {
+    "key": "system_voltage",
+    "label": "Battery Voltage (BCM)",
+    "unit": "V",
+    "decimals": 2
+   },
+   {
+    "key": "oil_pressure_input_lamp",
+    "label": "Oil Pressure Input Lamp",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "rear_brake_switch",
+    "label": "Rear Brake Switch",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "neutral_switch_input",
+    "label": "Neutral Switch Input",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "hi_beam_input",
+    "label": "Hi Beam Input",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "horn_input",
+    "label": "Horn Input",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "left_turn_switch_input",
+    "label": "Left Turn Switch Input",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "hazard_switch_input",
+    "label": "Hazard Switch Input",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "clutch_switch_input",
+    "label": "Clutch Switch Input",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "trip_switch_status",
+    "label": "Trip Switch Status",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "run_mode_flag",
+    "label": "Run Mode Flag",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "start_input",
+    "label": "Start Input",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "right_turn_switch_input",
+    "label": "Right Turn Switch Input",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "front_brake_switch",
+    "label": "Front Brake Switch",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "switched_power",
+    "label": "Switched Power",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "accessory_power",
+    "label": "Accessory Power",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "fuel_pump",
+    "label": "Fuel Pump",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "low_beam",
+    "label": "Low Beam",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "high_beam",
+    "label": "High Beam",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "horn",
+    "label": "Horn",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "rear_right_turn",
+    "label": "Rear Right Turn",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "rear_left_turn",
+    "label": "Rear Left Turn",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "brake_lamp",
+    "label": "Brake Lamp",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "run_position_lights",
+    "label": "Run Position Lights",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "front_right_turn",
+    "label": "Front Right Turn",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "system_power",
+    "label": "System Power",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "front_left_turn",
+    "label": "Front Left Turn",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "tip_over_state",
+    "label": "Tip-over State",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "sidecar_triglide_mode_flag",
+    "label": "Sidecar / TriGlide Mode Flag",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "starter_relay_enable_output",
+    "label": "Starter Relay Enable Output",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "accel_axis",
+    "label": "Accel Axis",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "low_beam_switch",
+    "label": "Low Beam Switch",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "aux_police_front_lts",
+    "label": "Aux/Police Front Lts",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "off_switch_input",
+    "label": "Off Switch Input",
+    "unit": "",
+    "discrete": true
+   },
+   {
+    "key": "coolant_pump",
+    "label": "Coolant Pump",
+    "unit": "",
+    "discrete": true
+   }
+  ]
+ },
+ "gen": {
+  "modules": {
+   "SCM": {
+    "request_id": 2000,
+    "layouts": [
+     {
+      "name": "SCM-A",
+      "items": [
+       ["battery_voltage", "value", 2, 11, 0, 0.01],
+       ["security_state", "flag", 1, 32, 1, 1.0],
+       ["siren", "flag", 1, 1, 16, 1.0]
+      ]
+     }
+    ],
+    "rules": [],
+    "default_layout": 0
+   },
+   "LHC": {
+    "request_id": 2019,
+    "layouts": [
+     {
+      "name": "LHC-A",
+      "items": [
+       ["horn_switch", "flag", 1, 0, 2, 1.0],
+       ["high_beam_switch", "flag", 1, 0, 4, 1.0],
+       ["clutch_switch", "flag", 1, 0, 64, 1.0]
+      ]
+     }
+    ],
+    "rules": [],
+    "default_layout": 0
+   },
+   "RHC": {
+    "request_id": 2021,
+    "layouts": [
+     {
+      "name": "RHC-A",
+      "items": [
+       ["hazard_switch", "flag", 1, 0, 1, 1.0],
+       ["start_switch", "flag", 1, 0, 2, 1.0],
+       ["right_turn_switch", "flag", 1, 0, 32, 1.0],
+       ["front_brake_switch", "flag", 1, 0, 64, 1.0],
+       ["engine_off_switch", "flag", 1, 0, 4, 1.0],
+       ["engine_run_switch", "flag", 1, 0, 8, 1.0]
+      ]
+     }
+    ],
+    "rules": [],
+    "default_layout": 0
+   },
+   "EHCU": {
+    "request_id": 2023,
+    "layouts": [
+     {
+      "name": "EHCU-A",
+      "items": [
+       ["front_wheel_speed", "value", 1, 0, 0, 1.0],
+       ["rear_wheel_speed", "value", 1, 1, 0, 1.0],
+       ["battery_voltage", "value", 1, 3, 0, 0.08],
+       ["rear_wheel_speed_sensor_fault", "flag", 1, 4, 64, 1.0],
+       ["front_wheel_speed_sensor_fault", "flag", 1, 4, 128, 1.0],
+       ["front_brake_switch", "flag", 1, 4, 32, 1.0],
+       ["rear_brake_switch", "flag", 1, 4, 16, 1.0],
+       ["pump_motor_status", "flag", 1, 2, 2, 1.0],
+       ["front_inlet_status", "flag", 1, 2, 4, 1.0],
+       ["front_outlet_status", "flag", 1, 2, 8, 1.0],
+       ["rear_inlet_status", "flag", 1, 2, 16, 1.0],
+       ["rear_outlet_status", "flag", 1, 2, 32, 1.0],
+       ["abs_active", "flag", 1, 4, 8, 1.0]
+      ]
+     },
+     {
+      "name": "EHCU-B",
+      "items": [
+       ["front_wheel_speed", "value", 1, 0, 0, 1.0],
+       ["rear_wheel_speed", "value", 1, 1, 0, 1.0],
+       ["battery_voltage", "value", 1, 3, 0, 0.08],
+       ["front_caliper_circuit_pressure", "value", 2, 15, 0, 3.125],
+       ["rear_wheel_speed_sensor_fault", "flag", 1, 4, 64, 1.0],
+       ["front_wheel_speed_sensor_fault", "flag", 1, 4, 128, 1.0],
+       ["front_brake_switch", "flag", 1, 4, 32, 1.0],
+       ["pump_motor_status", "flag", 1, 2, 2, 1.0],
+       ["front_inlet_status", "flag", 1, 2, 4, 1.0],
+       ["front_outlet_status", "flag", 1, 2, 8, 1.0],
+       ["rear_inlet_status", "flag", 1, 2, 16, 1.0],
+       ["rear_outlet_status", "flag", 1, 2, 32, 1.0],
+       ["abs_active", "flag", 1, 4, 8, 1.0]
+      ]
+     },
+     {
+      "name": "EHCU-C",
+      "items": [
+       ["front_wheel_speed", "value", 1, 0, 0, 1.0],
+       ["rear_wheel_speed", "value", 1, 1, 0, 1.0],
+       ["battery_voltage", "value", 1, 3, 0, 0.08],
+       ["front_master_cylinder_pressure", "value", 2, 11, 0, 3.125],
+       ["rear_master_cylinder_pressure", "value", 2, 13, 0, 3.125],
+       ["front_caliper_circuit_pressure", "value", 2, 15, 0, 3.125],
+       ["rear_caliper_circuit_pressure", "value", 2, 17, 0, 3.125],
+       ["rear_wheel_speed_sensor_fault", "flag", 1, 4, 64, 1.0],
+       ["front_wheel_speed_sensor_fault", "flag", 1, 4, 128, 1.0],
+       ["front_brake_switch", "flag", 1, 4, 32, 1.0],
+       ["rear_brake_switch", "flag", 1, 4, 16, 1.0],
+       ["pump_motor_status", "flag", 1, 2, 2, 1.0],
+       ["front_inlet_status", "flag", 1, 2, 4, 1.0],
+       ["front_outlet_status", "flag", 1, 2, 8, 1.0],
+       ["rear_inlet_status", "flag", 1, 2, 16, 1.0],
+       ["rear_outlet_status", "flag", 1, 2, 32, 1.0],
+       ["abs_active", "flag", 1, 4, 8, 1.0]
+      ]
+     }
+    ],
+    "rules": [
+     ["41100110", 0],
+     ["41100130", 0],
+     ["41100112", 1],
+     ["41100123", 2]
+    ],
+    "default_layout": 2
+   },
+   "SPDO": {
+    "request_id": 2034,
+    "layouts": [
+     {
+      "name": "SPDO-A",
+      "items": [
+       ["battery_voltage_speedometer", "value", 2, 1, 0, 0.001],
+       ["odometer_km", "value", 4, 61, 0, 0.001],
+       ["fuel_sender_volts", "value", 2, 3, 0, 0.001],
+       ["ambient_light_sensor", "value", 2, 5, 0, 0.0196],
+       ["fuel_level_percent", "value", 2, 20, 0, 0.001526],
+       ["trip_a_displayed", "value", 4, 45, 0, 0.001],
+       ["trip_b_displayed", "value", 4, 53, 0, 0.001],
+       ["check_engine_lamp", "flag", 1, 29, 1, 1.0],
+       ["battery_charge_telltale", "flag", 1, 29, 128, 1.0],
+       ["6th_gear_lamp", "flag", 1, 34, 1, 1.0],
+       ["low_fuel_telltale", "flag", 1, 30, 1, 1.0],
+       ["high_beam_indicator", "flag", 1, 30, 2, 1.0],
+       ["oil_telltale", "flag", 1, 30, 4, 1.0],
+       ["neutral_indicator_lamp", "flag", 1, 30, 8, 1.0],
+       ["right_turn_indicator", "flag", 1, 30, 16, 1.0],
+       ["left_turn_indicator", "flag", 1, 30, 32, 1.0]
+      ]
+     },
+     {
+      "name": "SPDO-B",
+      "items": [
+       ["battery_voltage_speedometer", "value", 2, 1, 0, 0.001],
+       ["odometer_km", "value", 4, 61, 0, 0.001],
+       ["fuel_sender_volts", "value", 2, 3, 0, 0.001],
+       ["ambient_light_sensor", "value", 2, 5, 0, 0.0196],
+       ["fuel_level_percent", "value", 2, 20, 0, 0.001526],
+       ["trip_a_displayed", "value", 4, 45, 0, 0.001],
+       ["trip_b_displayed", "value", 4, 53, 0, 0.001],
+       ["check_engine_lamp", "flag", 1, 29, 1, 1.0],
+       ["battery_charge_telltale", "flag", 1, 29, 128, 1.0],
+       ["low_fuel_telltale", "flag", 1, 30, 1, 1.0],
+       ["high_beam_indicator", "flag", 1, 30, 2, 1.0],
+       ["oil_telltale", "flag", 1, 30, 4, 1.0],
+       ["neutral_indicator_lamp", "flag", 1, 30, 8, 1.0],
+       ["right_turn_indicator", "flag", 1, 30, 16, 1.0],
+       ["left_turn_indicator", "flag", 1, 30, 32, 1.0]
+      ]
+     },
+     {
+      "name": "SPDO-C",
+      "items": [
+       ["battery_voltage_speedometer", "value", 2, 1, 0, 0.001],
+       ["odometer_km", "value", 4, 61, 0, 0.001],
+       ["ambient_light_sensor", "value", 2, 5, 0, 0.0196],
+       ["trip_a_displayed", "value", 4, 45, 0, 0.001],
+       ["trip_b_displayed", "value", 4, 53, 0, 0.001],
+       ["check_engine_lamp", "flag", 1, 29, 1, 1.0],
+       ["battery_charge_telltale", "flag", 1, 29, 128, 1.0],
+       ["low_fuel_telltale", "flag", 1, 30, 1, 1.0],
+       ["high_beam_indicator", "flag", 1, 30, 2, 1.0],
+       ["oil_telltale", "flag", 1, 30, 4, 1.0],
+       ["neutral_indicator_lamp", "flag", 1, 30, 8, 1.0],
+       ["right_turn_indicator", "flag", 1, 30, 16, 1.0],
+       ["left_turn_indicator", "flag", 1, 30, 32, 1.0]
+      ]
+     },
+     {
+      "name": "SPDO-D",
+      "items": [
+       ["trip_a_displayed", "value", 4, 28, 0, 0.001],
+       ["trip_b_displayed", "value", 4, 36, 0, 0.001],
+       ["trip_keyon_displayed", "value", 4, 50, 0, 0.001],
+       ["check_engine_lamp", "flag", 1, 0, 1, 1.0],
+       ["high_beam_switch", "flag", 1, 0, 2, 1.0],
+       ["left_turn_switch_input", "flag", 1, 0, 4, 1.0],
+       ["right_turn_switch", "flag", 1, 0, 8, 1.0],
+       ["abs_active", "flag", 1, 0, 16, 1.0],
+       ["traction_control_telltale", "flag", 1, 0, 32, 1.0],
+       ["powertrain_warning", "flag", 1, 0, 64, 1.0],
+       ["powertrain_fault", "flag", 1, 0, 128, 1.0],
+       ["tpms_telltale", "flag", 1, 0, 128, 1.0]
+      ]
+     },
+     {
+      "name": "SPDO-E",
+      "items": [
+       ["trip_a_displayed", "value", 4, 10, 0, 0.001],
+       ["trip_b_displayed", "value", 4, 18, 0, 0.001],
+       ["odometer_km", "value", 4, 77, 0, 0.001],
+       ["12v_battery_telltale", "flag", 1, 0, 1, 1.0],
+       ["service_telltale", "flag", 1, 0, 4, 1.0],
+       ["check_engine_regulatory_mil_telltale", "flag", 1, 0, 8, 1.0],
+       ["fil_telltale", "flag", 1, 0, 32, 1.0],
+       ["high_beam_indicator", "flag", 1, 0, 64, 1.0],
+       ["coolant_temp_telltale", "flag", 1, 1, 16, 1.0],
+       ["abs_telltale", "flag", 1, 1, 32, 1.0],
+       ["traction_control_telltale", "flag", 1, 1, 64, 1.0],
+       ["traction_control_fault_telltale", "flag", 1, 1, 128, 1.0],
+       ["left_turn_telltale", "flag", 1, 2, 2, 1.0],
+       ["right_turn_telltale", "flag", 1, 2, 4, 1.0],
+       ["low_tire_pressure_telltale", "flag", 1, 2, 8, 1.0]
+      ]
+     },
+     {
+      "name": "SPDO-F",
+      "items": [
+       ["trip_a_displayed", "value", 4, 10, 0, 0.001],
+       ["trip_b_displayed", "value", 4, 18, 0, 0.001],
+       ["odometer_km", "value", 4, 77, 0, 0.001]
+      ]
+     },
+     {
+      "name": "SPDO-G",
+      "items": [
+       ["odometer_km", "value", 4, 61, 0, 0.001],
+       ["ambient_light_sensor", "value", 2, 5, 0, 0.0196],
+       ["battery_voltage_speedometer", "value", 2, 1, 0, 0.001],
+       ["lcd_intensity_level", "value", 1, 36, 0, 0.3922],
+       ["remaining_miles_to_marry", "value", 2, 65, 0, 1.0],
+       ["telltale_intensity_level", "value", 1, 80, 0, 0.3922],
+       ["low_fuel_trip_meter", "value", 4, 95, 0, 0.001],
+       ["12v_battery_telltale", "flag", 1, 29, 1, 1.0],
+       ["bluetooth_status_telltale", "flag", 1, 29, 2, 1.0],
+       ["service_telltale", "flag", 1, 29, 4, 1.0],
+       ["check_engine_regulatory_mil_telltale", "flag", 1, 29, 8, 1.0],
+       ["coolant_telltale", "flag", 1, 29, 16, 1.0],
+       ["fil_telltale", "flag", 1, 29, 32, 1.0],
+       ["high_beam_telltale", "flag", 1, 29, 64, 1.0],
+       ["neutral_telltale", "flag", 1, 29, 128, 1.0],
+       ["low_fuel_telltale", "flag", 1, 30, 1, 1.0],
+       ["oil_pressure_telltale", "flag", 1, 30, 4, 1.0],
+       ["cruise_enabled_telltale_amber", "flag", 1, 30, 4, 1.0],
+       ["cruise_enabled_telltale_green", "flag", 1, 30, 8, 1.0],
+       ["coolant_temp_telltale", "flag", 1, 30, 16, 1.0],
+       ["abs_telltale", "flag", 1, 30, 32, 1.0],
+       ["traction_control_telltale", "flag", 1, 30, 64, 1.0],
+       ["traction_control_fault_telltale", "flag", 1, 30, 128, 1.0],
+       ["rear_abs_disabled_telltale", "flag", 1, 31, 1, 1.0],
+       ["left_turn_indicator", "flag", 1, 31, 32, 1.0],
+       ["right_turn_indicator", "flag", 1, 31, 16, 1.0],
+       ["low_tire_pressure_telltale", "flag", 1, 31, 8, 1.0],
+       ["park_brake_telltale", "flag", 1, 31, 16, 1.0],
+       ["heated_grip_telltale", "flag", 1, 31, 32, 1.0],
+       ["shift_detection_telltale", "flag", 1, 31, 64, 1.0],
+       ["vehicle_hold_control_telltale", "flag", 1, 31, 128, 1.0],
+       ["variable_ride_height_telltale", "flag", 1, 32, 1, 1.0],
+       ["fog_lamps_aux_light", "flag", 1, 32, 2, 1.0],
+       ["ride_mode_telltale", "flag", 1, 32, 4, 1.0],
+       ["road_ride_mode_telltale", "flag", 1, 32, 32, 1.0],
+       ["rain_ride_mode_telltale", "flag", 1, 32, 32, 1.0],
+       ["sport_ride_mode_telltale", "flag", 1, 32, 128, 1.0]
+      ]
+     }
+    ],
+    "rules": [
+     ["67263-11", 0],
+     ["67264-11", 0],
+     ["70701-11", 0],
+     ["70702-11", 0],
+     ["70708-11", 0],
+     ["74774-11", 0],
+     ["74775-11", 0],
+     ["74776-11", 0],
+     ["74777-11", 0],
+     ["70900100", 0],
+     ["70900100A", 0],
+     ["70900275", 0],
+     ["70900275A", 0],
+     ["70900369", 0],
+     ["70900370", 0],
+     ["70900371", 0],
+     ["70900523", 0],
+     ["70900524", 0],
+     ["70900118D", 0],
+     ["70900119C", 0],
+     ["70900120C", 0],
+     ["70900121D", 0],
+     ["70900122C", 0],
+     ["70900123C", 0],
+     ["70900124D", 0],
+     ["70900125C", 0],
+     ["70900126C", 0],
+     ["70900260C", 0],
+     ["70900261B", 0],
+     ["70900379C", 0],
+     ["70900421C", 0],
+     ["70900616B", 0],
+     ["70900773B", 0],
+     ["70900777B", 0],
+     ["70900778B", 0],
+     ["70900987", 0],
+     ["70900988", 0],
+     ["70900989", 0],
+     ["70900121", 1],
+     ["70900124", 1],
+     ["70900293", 1],
+     ["70900294", 1],
+     ["70900295", 1],
+     ["STREET", 1],
+     ["70900644", 2],
+     ["70900645", 2],
+     ["70900646", 2],
+     ["70901202", 2],
+     ["70901203", 2],
+     ["70901204", 2],
+     ["SERENGETI", 2],
+     ["70900801", 3],
+     ["70901100", 3],
+     ["70901105", 4],
+     ["70901201", 5],
+     ["70900971", 6],
+     ["70900972", 6],
+     ["70900973", 6],
+     ["70901208", 6],
+     ["70901209", 6],
+     ["70901210", 6],
+     ["70901218", 6],
+     ["70901219", 6],
+     ["70901220", 6]
+    ],
+    "default_layout": 0
+   }
+  },
+  "meta": {
+   "battery_voltage": {
+    "label": "Battery Voltage",
+    "unit": "Volts",
+    "t": "v",
+    "dec": 2
+   },
+   "security_state": {
+    "label": "Security State",
+    "unit": "",
+    "t": "s",
+    "on": "Disarmed",
+    "off": "Armed"
+   },
+   "siren": {
+    "label": "Siren",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "horn_switch": {
+    "label": "Horn Switch",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "high_beam_switch": {
+    "label": "High Beam Switch",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "clutch_switch": {
+    "label": "Clutch Switch",
+    "unit": "",
+    "t": "s",
+    "on": "Pulled In",
+    "off": "Released"
+   },
+   "hazard_switch": {
+    "label": "Hazard Switch",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "start_switch": {
+    "label": "Start Switch",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "right_turn_switch": {
+    "label": "Right Turn Switch",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "front_brake_switch": {
+    "label": "Front Brake Switch",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "engine_off_switch": {
+    "label": "Engine OFF Switch",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "engine_run_switch": {
+    "label": "Engine RUN Switch",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "front_wheel_speed": {
+    "label": "Front Wheel Speed",
+    "unit": "Km/h",
+    "t": "v",
+    "dec": 0
+   },
+   "rear_wheel_speed": {
+    "label": "Rear Wheel Speed",
+    "unit": "Km/h",
+    "t": "v",
+    "dec": 0
+   },
+   "rear_wheel_speed_sensor_fault": {
+    "label": "Rear Wheel Speed Sensor Fault",
+    "unit": "",
+    "t": "s",
+    "on": "Yes",
+    "off": "No"
+   },
+   "front_wheel_speed_sensor_fault": {
+    "label": "Front Wheel Speed Sensor Fault",
+    "unit": "",
+    "t": "s",
+    "on": "Yes",
+    "off": "No"
+   },
+   "rear_brake_switch": {
+    "label": "Rear Brake Switch",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "pump_motor_status": {
+    "label": "Pump Motor Status",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "front_inlet_status": {
+    "label": "Front Inlet Status",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "front_outlet_status": {
+    "label": "Front Outlet Status",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "rear_inlet_status": {
+    "label": "Rear Inlet Status",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "rear_outlet_status": {
+    "label": "Rear Outlet Status",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "abs_active": {
+    "label": "ABS Active",
+    "unit": "",
+    "t": "s",
+    "on": "Yes",
+    "off": "No"
+   },
+   "front_caliper_circuit_pressure": {
+    "label": "Front Caliper Circuit Pressure",
+    "unit": "kPa",
+    "t": "v",
+    "dec": 1
+   },
+   "front_master_cylinder_pressure": {
+    "label": "Front Master Cylinder Pressure",
+    "unit": "kPa",
+    "t": "v",
+    "dec": 1
+   },
+   "rear_master_cylinder_pressure": {
+    "label": "Rear Master Cylinder Pressure",
+    "unit": "kPa",
+    "t": "v",
+    "dec": 1
+   },
+   "rear_caliper_circuit_pressure": {
+    "label": "Rear Caliper Circuit Pressure",
+    "unit": "kPa",
+    "t": "v",
+    "dec": 1
+   },
+   "battery_voltage_speedometer": {
+    "label": "Battery Voltage (Speedometer)",
+    "unit": "Volts",
+    "t": "v",
+    "dec": 3
+   },
+   "odometer_km": {
+    "label": "Odometer",
+    "unit": "km",
+    "t": "v",
+    "dec": 3
+   },
+   "fuel_sender_volts": {
+    "label": "Fuel Sender Volts",
+    "unit": "Volts",
+    "t": "v",
+    "dec": 3
+   },
+   "ambient_light_sensor": {
+    "label": "Ambient Light Sensor",
+    "unit": "Volts",
+    "t": "v",
+    "dec": 2
+   },
+   "fuel_level_percent": {
+    "label": "Fuel Level Percent",
+    "unit": "%",
+    "t": "v",
+    "dec": 1
+   },
+   "trip_a_displayed": {
+    "label": "Trip A Displayed",
+    "unit": "KM",
+    "t": "v",
+    "dec": 3
+   },
+   "trip_b_displayed": {
+    "label": "Trip B Displayed",
+    "unit": "KM",
+    "t": "v",
+    "dec": 3
+   },
+   "check_engine_lamp": {
+    "label": "Check Engine Lamp",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "battery_charge_telltale": {
+    "label": "Battery Charge Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "6th_gear_lamp": {
+    "label": "6th Gear Lamp",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "low_fuel_telltale": {
+    "label": "Low Fuel Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "high_beam_indicator": {
+    "label": "High Beam Indicator",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "oil_telltale": {
+    "label": "Oil Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "neutral_indicator_lamp": {
+    "label": "Neutral Indicator Lamp",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "right_turn_indicator": {
+    "label": "Right Turn Indicator",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "left_turn_indicator": {
+    "label": "Left Turn Indicator",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "trip_keyon_displayed": {
+    "label": "Trip KeyOn Displayed",
+    "unit": "KM",
+    "t": "v",
+    "dec": 3
+   },
+   "left_turn_switch_input": {
+    "label": "Left Turn Switch Input",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "traction_control_telltale": {
+    "label": "Traction Control Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "powertrain_warning": {
+    "label": "Powertrain Warning",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "powertrain_fault": {
+    "label": "Powertrain Fault",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "tpms_telltale": {
+    "label": "TPMS Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "12v_battery_telltale": {
+    "label": "12V Battery Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "service_telltale": {
+    "label": "Service Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "check_engine_regulatory_mil_telltale": {
+    "label": "Check Engine / Regulatory MIL Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "fil_telltale": {
+    "label": "FIL Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "coolant_temp_telltale": {
+    "label": "Coolant Temp Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "abs_telltale": {
+    "label": "ABS Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "traction_control_fault_telltale": {
+    "label": "Traction Control Fault Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "left_turn_telltale": {
+    "label": "Left Turn Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "right_turn_telltale": {
+    "label": "Right Turn Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "low_tire_pressure_telltale": {
+    "label": "Low Tire Pressure Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "lcd_intensity_level": {
+    "label": "LCD Intensity Level",
+    "unit": "%",
+    "t": "v",
+    "dec": 1
+   },
+   "remaining_miles_to_marry": {
+    "label": "Remaining Miles to Marry",
+    "unit": "",
+    "t": "v",
+    "dec": 0
+   },
+   "telltale_intensity_level": {
+    "label": "Telltale Intensity Level",
+    "unit": "%",
+    "t": "v",
+    "dec": 1
+   },
+   "low_fuel_trip_meter": {
+    "label": "Low Fuel Trip Meter",
+    "unit": "KM",
+    "t": "v",
+    "dec": 3
+   },
+   "bluetooth_status_telltale": {
+    "label": "Bluetooth Status Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "coolant_telltale": {
+    "label": "Coolant Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "high_beam_telltale": {
+    "label": "High Beam Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "neutral_telltale": {
+    "label": "Neutral Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "oil_pressure_telltale": {
+    "label": "Oil Pressure Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "cruise_enabled_telltale_amber": {
+    "label": "Cruise Enabled Telltale (Amber)",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "cruise_enabled_telltale_green": {
+    "label": "Cruise Enabled Telltale (Green)",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "rear_abs_disabled_telltale": {
+    "label": "Rear ABS Disabled Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "park_brake_telltale": {
+    "label": "Park Brake Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "heated_grip_telltale": {
+    "label": "Heated Grip Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "shift_detection_telltale": {
+    "label": "Shift Detection Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "vehicle_hold_control_telltale": {
+    "label": "Vehicle Hold Control Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "variable_ride_height_telltale": {
+    "label": "Variable Ride Height Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "fog_lamps_aux_light": {
+    "label": "Fog Lamps/Aux Light",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "ride_mode_telltale": {
+    "label": "Ride Mode Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "road_ride_mode_telltale": {
+    "label": "Road Ride Mode Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "rain_ride_mode_telltale": {
+    "label": "Rain Ride Mode Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   },
+   "sport_ride_mode_telltale": {
+    "label": "Sport Ride Mode Telltale",
+    "unit": "",
+    "t": "s",
+    "on": "on",
+    "off": "off"
+   }
+  }
+ }
+}
