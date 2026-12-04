@@ -121,6 +121,17 @@ These transceivers run on 5 V and their RXD output swings to 5 V, but ESP32 pins
 
 This is the bike's own native 6-pin connector (not an OBD-II port) — usually a black weatherproof plug tucked under the seat or side cover, near the battery. This is where you tap into the HS-CAN bus with the CAN transceiver above.
 
+| Pin | Signal | Confirmed on a real bike |
+|---|---|---|
+| 1 | CAN High | Yes - 2017 Sportster XL1200X (Forty-Eight) |
+| 2 | Ground | Not yet |
+| 3 | CAN Low | Yes - 2017 Sportster XL1200X (Forty-Eight) |
+| 4 | Not used / reserved | - |
+| 5 | Battery +12 V | Not yet |
+| 6 | Not used / reserved | - |
+
+The CAN pins were independently confirmed by the [Harley-Davidson-CAN-Bus](https://github.com/earnaz/Harley-Davidson-CAN-Bus) project on a 2017 XL1200X. If you check the pinout on your bike, please report the model and year with the *Tested on my bike* issue template so this table can grow.
+
 **Mating connector:** the diagnostic connector is a Deutsch DT-series 6-pin connector. Buy the *opposite half* of what is on your bike: a DT04-6P (pins) mates with a DT06-6S (sockets) and vice versa, plus the matching wedge lock (W6P for DT04, W6S for DT06) and size-16 contacts. Ready-made "Harley 6-pin diagnostic" pigtails are also sold online and save you the crimping.
 
 **Verify before building a cable**: pin numbering, wire colors, and connector shell style can vary by model/year. Cross-check against your bike's own wiring diagram, or probe the connector with a multimeter/scope (CAN H and L sit around 2.5 V idle, moving in opposite directions when there's bus traffic) before wiring it up.
