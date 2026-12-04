@@ -53,5 +53,5 @@ def test_dtc_lookup_needs_no_adapter(capsys):
 def test_helpful_errors(capsys):
     with pytest.raises(SystemExit, match="unknown module"):
         main(["info", "XYZ"])
-    with pytest.raises(SystemExit, match="needs --port"):
+    with pytest.raises(SystemExit, match="needs a serial port"):
         main(["--adapter", "obdlink", "scan"])
