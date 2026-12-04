@@ -1,0 +1,88 @@
+{
+ "_source": "src/core/config.h",
+ "modules": [
+  {
+   "name": "ECM",
+   "description": "Engine Control Module",
+   "request_id": 2016,
+   "response_id": 2024
+  },
+  {
+   "name": "ABS",
+   "description": "Anti-lock Braking System",
+   "request_id": 2017,
+   "response_id": 2025
+  },
+  {
+   "name": "BCM",
+   "description": "Body Control Module",
+   "request_id": 2018,
+   "response_id": 2026
+  },
+  {
+   "name": "SCM",
+   "description": "Security Control Module",
+   "request_id": 2000,
+   "response_id": 2008
+  },
+  {
+   "name": "LHC",
+   "description": "Left Hand Control",
+   "request_id": 2019,
+   "response_id": 2027
+  },
+  {
+   "name": "RHC",
+   "description": "Right Hand Control",
+   "request_id": 2021,
+   "response_id": 2029
+  },
+  {
+   "name": "EHCU",
+   "description": "Electro-Hydraulic Control Unit",
+   "request_id": 2023,
+   "response_id": 2031
+  },
+  {
+   "name": "RADIO",
+   "description": "Radio / Infotainment GTS",
+   "request_id": 2033,
+   "response_id": 2041
+  },
+  {
+   "name": "SPEEDO",
+   "description": "Speedometer / Instrument Cluster",
+   "request_id": 2034,
+   "response_id": 2042
+  }
+ ],
+ "services": {
+  "DIAG_SESSION_CTRL": 16,
+  "ECU_RESET": 17,
+  "CLEAR_DTC": 20,
+  "READ_DTC": 25,
+  "READ_DID": 34,
+  "WRITE_DID": 46,
+  "IO_CTRL_BY_ID": 47,
+  "ROUTINE_CTRL": 49,
+  "TESTER_PRESENT": 62
+ },
+ "dids": {
+  "ECM_LIVE_INPUTS": 512,
+  "ABS_LIVE_INPUTS": 512,
+  "BCM_LIVE_INPUTS": 512,
+  "VIN": 61935,
+  "PARTS_NUMBER": 61930,
+  "CALIBRATION_ID": 61933,
+  "CALIBRATION_F193": 61843,
+  "HOMOLOGATION_ID": 61934,
+  "ACT_COOLING_FAN": 1281,
+  "ACT_FUEL_PUMP": 1282,
+  "ACT_FRONT_INJECTOR": 1283,
+  "ACT_REAR_INJECTOR": 1284,
+  "ACT_FRONT_COIL": 1285,
+  "ACT_REAR_COIL": 1286,
+  "ACT_CHECK_ENGINE_MIL": 1328,
+  "ACT_ABS_PUMP_MOTOR": 1344
+ }
+}

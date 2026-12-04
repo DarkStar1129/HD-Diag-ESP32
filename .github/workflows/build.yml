@@ -54,3 +54,21 @@ jobs:
         run: pip install --upgrade platformio
       - name: Run tests
         run: pio test -e native
+
+  python:
+    name: Python app tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -e "python[dev]"
+      - name: Generated data matches the firmware headers
+        run: python python/tools/gen_tables.py --check
+      - name: Tests (simulated modules on a virtual CAN bus)
+        working-directory: python
+        run: python -m pytest -v
+      - name: Self-test
+        run: python -m hd_diag selftest

@@ -197,6 +197,7 @@ Every action in the web UI (and in the safe-boot recovery portal) requires a log
 
 - `pio run -e esp32_hd` / `pio run -e safeboot_hd` build the two firmwares; `pio test -e native` runs the host-side unit tests in `test/` (no ESP32 needed).
 - GitHub Actions (`.github/workflows/build.yml`) builds both firmwares and runs the unit tests on every push and pull request, and keeps the `.bin` files as build artifacts.
+- `python/` is a laptop version in progress (Phase 0: foundation, simulator, tests) - see [`python/README.md`](python/README.md).
 - `web_src/` is the source of the web UI. The script lives in `web_src/js/` as numbered parts (`01-core-auth.js` ... `09-firmware-update-init.js`) that `build_web_ui.py` joins, in name order, into the single `main.js` the device serves. `build_web_ui.py` turns everything into the gzip'd headers in `src/web_ui/` before each build.
 - `src/core/web_server.cpp` holds the WebSocket and core routes; the per-area HTTP routes live in `src/core/routes_*.cpp` (see `web_server_internal.h`).
 

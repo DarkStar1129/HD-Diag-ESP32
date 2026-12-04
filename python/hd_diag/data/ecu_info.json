@@ -1,0 +1,3457 @@
+{
+ "_source": "src/diagnostics/ecu_info_data.h",
+ "enums": [
+  {
+   "values": {
+    "0": "OEM",
+    "1": "Race",
+    "2": "Street"
+   },
+   "default": "---"
+  },
+  {
+   "values": {
+    "0": "Not Configured",
+    "1": "North America",
+    "2": "Japan",
+    "3": "Australia",
+    "4": "HDI/England/India",
+    "5": "South America",
+    "6": "Russia",
+    "7": "New Zeeland",
+    "8": "Mexico",
+    "9": "Central America"
+   },
+   "default": "Not Configured"
+  },
+  {
+   "values": {
+    "0": "4 Speakers - Upper Fairing / Rear Pods / No AMP",
+    "1": "2 Speaker original equipment system with Upper Fairing speakers installed and no Amplifier module.",
+    "8": "4 Speakers - Upper Fairing / Rear Pods / No AMP ( Tri Glide )",
+    "9": "2 Speakers - Upper Fairing / No AMP  ( Tri Glide )",
+    "14": "4 Speakers - Upper Fairing / Rear Pods / 1 AMP",
+    "16": "6 Speakers - Upper Fairing / Mid-Combo / 2 AMPS",
+    "128": "2 Speakers - Upper Fairing / 1 AMP",
+    "129": "4 Speakers - Upper Fairing / Rear Pods / 1 AMP",
+    "130": "4 Speakers - Upper  / Lower Fairing  / 1 AMP",
+    "131": "4 Speakers - Upper Fairing / Saddle Bag / 1 AMP",
+    "132": "6 Speakers - Upper  / Lower Fairing / Rear Pods / 2 AMPS",
+    "133": "6 Speakers - Upper Fairing / Saddle Bags / Rear Pods / 2 AMPS",
+    "134": "6 Speakers - Upper / Lower Fairing / Saddle Bags / 2 AMPS",
+    "135": "8 Speakers - Upper / Lower Fairing / Saddle Bags / Rear Pods / 2 AMPS"
+   },
+   "default": "Not Configured"
+  },
+  {
+   "values": {
+    "0": "No",
+    "1": "Yes",
+    "2": "Interrupt tone detect only",
+    "3": "Interrupt tone detect and add device to mode list"
+   },
+   "default": "No"
+  },
+  {
+   "values": {
+    "0": "4 Speakers FLHT original equipment system, Upper Fairing / Rear Pod",
+    "1": "2 Speakers FLHX original equipment system, Upper Fairing",
+    "2": "4 Speakers, FLTR original equipment system, Upper Fairing and Rear Pod",
+    "3": "2 Speakers, FLTR original equipment system, Upper Fairing",
+    "14": "4 Speakers, 1 Amp, Upper Fairing / Rear Pod",
+    "15": "4 Speakers, 1 Amp, Upper Fairing / Rear Pod",
+    "16": "4 Speakers, 2 Amps, Upper Fairing / Saddle Bag",
+    "17": "CVO ONLY -- 6 Speakers, 3 Amp, Upper Fairing / Lower Fairing / Saddle Bag",
+    "128": "2 Speakers, 1 Amp, Upper Fairing",
+    "130": "4 Speakers, 1 Amp, Upper Fairing / Lower Fairing",
+    "131": "4 Speakers, 1 Amp, Upper Fairing / Saddle Bag",
+    "132": "6 Speakers, 2 Amps, Upper / Lower Fairing / Rear Pod",
+    "133": "6 Speakers, 2 Amps, Upper Fairing / Saddle Bag / Rear Pod",
+    "134": "6 Speakers, 2 Amps, Upper / Lower Fairing / Saddle Bag",
+    "135": "8 Speakers, 2 Amps, Upper Fairing / Lower Fairing / Saddle Bag / Rear Pod",
+    "144": "Stage II, 2 Speakers, 1 Amp, Upper Fairing",
+    "145": "4 Speakers, 2 Amps, Upper Fairing / Lower Fairing",
+    "146": "4 Speakers, 2 Amps, Upper Fairing / Rear Pod",
+    "147": "6 Speakers, 3 Amps,  Upper Fairing / Lower Fairing / Rear Pod",
+    "148": "6 Speakers, 3 Amps,  Upper Fairing / Saddle Bag / Rear Pod",
+    "149": "6 Speakers, 3 Amps, Upper Fairing / Lower Fairing / Saddle Bag",
+    "150": "8 Speakers, 4 Amps, Upper Fairing / Lower Fairing / Saddle Bag / Rear Pod",
+    "176": "6 Speakers, 2 Amps, Upper / Lower Fairing / Rear Pod, For use with Twin Cooled fairings",
+    "177": "8 Speakers, 2 Amps , Upper Fairing / Lower Fairing / Saddle Bag / Rear Pod, For use with Twin Cooled fairings",
+    "178": "6 Speakers, 3 Amps,  Upper / Lower Fairing / Saddle Bag, For use with Twin Cooled fairings",
+    "179": "6 Speakers, 3 Amps, Upper Fairing /  Lower Fairing / Rear Pod, For use with Twin Cooled fairings",
+    "180": "8 Speakers, 4 Amps, Upper Fairing / Lower Fairing / Saddle, Bag / Rear Pod, For use with Twin Cooled fairings",
+    "181": "6 Speakers, 2 Amps, Upper / Lower Fairing / Rear Pod, For use with Twin Cooled fairings",
+    "182": "8 Speakers, 2 Amps, Upper Fairing / Lower Fairing / Saddle Bag / Rear Pod, For use with Twin Cooled fairings",
+    "183": "6 Speakers, 3 Amps, Upper Fairing / Lower Fairing / Rear Pod, For use with Twin Cooled fairings",
+    "184": "8 Speakers, 4 Amps, Upper Fairing / Lower Fairing / Saddle Bag / Rear Pod, For use with Twin Cooled fairings",
+    "192": "2 Speakers, 1 Amp, Upper Fairing",
+    "194": "4 Speakers, 1  Amp, Upper Fairing/Lower Fairing",
+    "195": "4 Speakers, 1 Amp, Upper Fairing / Saddle Bag",
+    "196": "6 Speakers, 2 Amps, Upper / Lower Fairing / Rear Pod",
+    "197": "6 Speakers, 2 Amps, Upper Fairing / Saddle Bag / Rear Pod",
+    "198": "6 Speakers, 2 Amps, Upper / Lower Fairing / Saddle Bag",
+    "199": "8 Speakers, 2 Amps, Upper Fairing / Lower Fairing / Saddle Bag / Rear Pod",
+    "208": "Stage II, 2 Speakers, 1 Amp,  Upper Fairing",
+    "209": "4 Speakers, 2 Amps,  Upper Fairing / Lower Fairing",
+    "210": "4 Speakers, 2 Amps,  Upper Fairing / Rear Pod",
+    "211": "4 Speakers, 2 Amps, Upper Fairing / Saddle Bag",
+    "212": "6 Speakers, 3 Amps,  Upper Fairing / Lower Fairing / Rear Pod",
+    "213": "6 Speakers, 3 Amps,  Upper Fairing / Saddle Bag / Rear Pod",
+    "214": "6 Speakers, 3 Amps, Upper Fairing / Lower Fairing / Saddle Bag",
+    "215": "8 Speakers, 4 Amps, Upper Fairing / Lower Fairing / Saddle Bags / Rear Pod",
+    "224": "6 Speakers, 2 Amps, Upper Fairing / Rear Pod / Body Mount",
+    "225": "6 Speakers, 3 Amps, Upper Fairing / Rear Pod / Body Mount"
+   },
+   "default": "2 Speakers FLHX original equipment system, Upper Fairing"
+  },
+  {
+   "values": {
+    "0": "Disabled",
+    "1": "Enabled"
+   },
+   "default": "Disabled"
+  },
+  {
+   "values": {
+    "0": "Internal CB",
+    "1": "External CB or other input device"
+   },
+   "default": "Internal CB"
+  },
+  {
+   "values": {
+    "0": "No",
+    "1": "YES"
+   },
+   "default": "No"
+  },
+  {
+   "values": {
+    "0": "Disabled",
+    "1": "Wired",
+    "4": "Wireless"
+   },
+   "default": "Disabled"
+  },
+  {
+   "values": {
+    "0": "Disabled",
+    "16": "Wired",
+    "64": "Wireless"
+   },
+   "default": "Disabled"
+  }
+ ],
+ "modules": [
+  {
+   "request_id": 2016,
+   "name": "ECM",
+   "sets": [
+    {
+     "name": "8F2A64",
+     "items": [
+      {
+       "label": "Parts Number",
+       "kind": "ascii",
+       "did": 61930,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Calibration ID",
+       "kind": "ascii",
+       "did": 61933,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Vehicle identification number (VIN)",
+       "kind": "ascii",
+       "did": 61935,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Homologation ID",
+       "kind": "ascii",
+       "did": 61934,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Software version",
+       "kind": "num",
+       "did": 61941,
+       "byte_position": 0,
+       "byte_length": 2,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "EFI Tuner",
+       "kind": "enum",
+       "did": 61927,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Vehicle speed sensor configuration",
+       "kind": "num",
+       "did": 256,
+       "byte_position": 0,
+       "byte_length": 2,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Idle speed - required(1/min)",
+       "kind": "num",
+       "did": 257,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 0,
+       "enum": 0,
+       "scale": 8.0,
+       "offset": 1000.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Date ECU Reprogrammed",
+       "kind": "date",
+       "did": 61929,
+       "byte_position": 0,
+       "byte_length": 4,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      }
+     ]
+    },
+    {
+     "name": "8FBB6C",
+     "items": [
+      {
+       "label": "VIN",
+       "kind": "ascii",
+       "did": 61840,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Hardware Part Number",
+       "kind": "ascii",
+       "did": 61843,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "EFI / Ignition Race Tuned",
+       "kind": "mask",
+       "did": 61927,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Race Tuned",
+       "off": "Not Tuned"
+      },
+      {
+       "label": "Module Configuration",
+       "kind": "hex",
+       "did": 61928,
+       "byte_position": 0,
+       "byte_length": 8,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Software Configuration",
+       "kind": "hex",
+       "did": 4097,
+       "byte_position": 0,
+       "byte_length": 8,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Calibration Part Number",
+       "kind": "ascii",
+       "did": 61933,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Homologation ID",
+       "kind": "ascii",
+       "did": 61934,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "EITMS",
+       "kind": "mask",
+       "did": 61928,
+       "byte_position": 2,
+       "byte_length": 1,
+       "mask": 4,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      },
+      {
+       "label": "Assembly Part Number",
+       "kind": "ascii",
+       "did": 61932,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Installation Date",
+       "kind": "date",
+       "did": 61853,
+       "byte_position": 0,
+       "byte_length": 8,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Date ECU Reprogrammed",
+       "kind": "date",
+       "did": 61849,
+       "byte_position": 0,
+       "byte_length": 8,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Date ECU Calibrated",
+       "kind": "date",
+       "did": 61851,
+       "byte_position": 0,
+       "byte_length": 8,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Boot Software Version",
+       "kind": "hex",
+       "did": 61824,
+       "byte_position": 1,
+       "byte_length": 4,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Application Version",
+       "kind": "hex",
+       "did": 61825,
+       "byte_position": 1,
+       "byte_length": 4,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Calibration Version",
+       "kind": "hex",
+       "did": 61826,
+       "byte_position": 1,
+       "byte_length": 4,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      }
+     ]
+    },
+    {
+     "name": "A41B84",
+     "items": [
+      {
+       "label": "EFI / Ignition Race Tuned",
+       "kind": "mask",
+       "did": 61927,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Race Tuned",
+       "off": "Not Tuned"
+      },
+      {
+       "label": "Module Configuration",
+       "kind": "hex",
+       "did": 61928,
+       "byte_position": 0,
+       "byte_length": 8,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Calibration Part Number",
+       "kind": "ascii",
+       "did": 61933,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Homologation ID",
+       "kind": "ascii",
+       "did": 61934,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "EITMS",
+       "kind": "mask",
+       "did": 61928,
+       "byte_position": 2,
+       "byte_length": 1,
+       "mask": 4,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      },
+      {
+       "label": "Assembly Part Number",
+       "kind": "ascii",
+       "did": 61932,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "VIN",
+       "kind": "ascii",
+       "did": 61840,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Hardware Part Number",
+       "kind": "ascii",
+       "did": 61843,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Software Configuration",
+       "kind": "hex",
+       "did": 4097,
+       "byte_position": 0,
+       "byte_length": 8,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      }
+     ]
+    },
+    {
+     "name": "A4335C",
+     "items": [
+      {
+       "label": "EFI / Ignition Race Tuned",
+       "kind": "mask",
+       "did": 61927,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Race Tuned",
+       "off": "Not Tuned"
+      },
+      {
+       "label": "Module Configuration",
+       "kind": "hex",
+       "did": 61928,
+       "byte_position": 0,
+       "byte_length": 8,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Calibration Part Number",
+       "kind": "ascii",
+       "did": 61933,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Homologation ID",
+       "kind": "ascii",
+       "did": 61934,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "EITMS",
+       "kind": "mask",
+       "did": 61928,
+       "byte_position": 2,
+       "byte_length": 1,
+       "mask": 4,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      },
+      {
+       "label": "Assembly Part Number",
+       "kind": "ascii",
+       "did": 61932,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "VIN",
+       "kind": "ascii",
+       "did": 61840,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Hardware Part Number",
+       "kind": "ascii",
+       "did": 61843,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Boot Software Version",
+       "kind": "hex",
+       "did": 61824,
+       "byte_position": 1,
+       "byte_length": 4,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Application Version",
+       "kind": "hex",
+       "did": 61825,
+       "byte_position": 1,
+       "byte_length": 4,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Calibration Version",
+       "kind": "hex",
+       "did": 61826,
+       "byte_position": 1,
+       "byte_length": 4,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Software Configuration",
+       "kind": "hex",
+       "did": 4097,
+       "byte_position": 0,
+       "byte_length": 8,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      }
+     ]
+    }
+   ],
+   "rules": [
+    {
+     "prefix": "31903-11",
+     "set": 0
+    },
+    {
+     "prefix": "31904-11",
+     "set": 0
+    },
+    {
+     "prefix": "34247-11",
+     "set": 0
+    },
+    {
+     "prefix": "34249-11",
+     "set": 0
+    },
+    {
+     "prefix": "41000006A",
+     "set": 0
+    },
+    {
+     "prefix": "41000006",
+     "set": 0
+    },
+    {
+     "prefix": "41000057",
+     "set": 0
+    },
+    {
+     "prefix": "41000061",
+     "set": 0
+    },
+    {
+     "prefix": "41000161",
+     "set": 0
+    },
+    {
+     "prefix": "41000307",
+     "set": 0
+    },
+    {
+     "prefix": "41000326",
+     "set": 0
+    },
+    {
+     "prefix": "41000434",
+     "set": 0
+    },
+    {
+     "prefix": "41000326A",
+     "set": 0
+    },
+    {
+     "prefix": "41000509",
+     "set": 0
+    },
+    {
+     "prefix": "41000677",
+     "set": 1
+    },
+    {
+     "prefix": "31700014",
+     "set": 1
+    },
+    {
+     "prefix": "41000669",
+     "set": 2
+    },
+    {
+     "prefix": "41000706",
+     "set": 1
+    },
+    {
+     "prefix": "41000713",
+     "set": 1
+    },
+    {
+     "prefix": "41000714",
+     "set": 1
+    },
+    {
+     "prefix": "41700014",
+     "set": 1
+    },
+    {
+     "prefix": "60700014",
+     "set": 1
+    },
+    {
+     "prefix": "77600014",
+     "set": 1
+    },
+    {
+     "prefix": "96600014",
+     "set": 1
+    },
+    {
+     "prefix": "41999999",
+     "set": 2
+    },
+    {
+     "prefix": "41001151",
+     "set": 2
+    },
+    {
+     "prefix": "41001274",
+     "set": 3
+    },
+    {
+     "prefix": "41001347",
+     "set": 3
+    },
+    {
+     "prefix": "41001348",
+     "set": 2
+    },
+    {
+     "prefix": "41001349",
+     "set": 2
+    },
+    {
+     "prefix": "41001352",
+     "set": 2
+    },
+    {
+     "prefix": "41001355",
+     "set": 3
+    },
+    {
+     "prefix": "41001357",
+     "set": 3
+    }
+   ],
+   "default_set": 0
+  },
+  {
+   "request_id": 2017,
+   "name": "ABS",
+   "sets": [
+    {
+     "name": "8FC774",
+     "items": [
+      {
+       "label": "VIN",
+       "kind": "ascii",
+       "did": 61935,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Hardware Part Number",
+       "kind": "ascii",
+       "did": 61930,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Calibration Part Number",
+       "kind": "ascii",
+       "did": 61933,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Date ECU Reprogrammed",
+       "kind": "date",
+       "did": 61929,
+       "byte_position": 0,
+       "byte_length": 4,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Homologation ID",
+       "kind": "ascii",
+       "did": 61934,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Application Software PN",
+       "kind": "ascii",
+       "did": 61931,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Assembly Part Number",
+       "kind": "ascii",
+       "did": 61932,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      }
+     ]
+    }
+   ],
+   "rules": [
+    {
+     "prefix": "40662-11",
+     "set": 0
+    },
+    {
+     "prefix": "48342-12",
+     "set": 0
+    },
+    {
+     "prefix": "41100036",
+     "set": 0
+    },
+    {
+     "prefix": "41100012",
+     "set": 0
+    },
+    {
+     "prefix": "41100060",
+     "set": 0
+    },
+    {
+     "prefix": "41100060A",
+     "set": 0
+    },
+    {
+     "prefix": "41100062",
+     "set": 0
+    },
+    {
+     "prefix": "41100089",
+     "set": 0
+    },
+    {
+     "prefix": "41100106",
+     "set": 0
+    },
+    {
+     "prefix": "41100097",
+     "set": 0
+    }
+   ],
+   "default_set": 0
+  },
+  {
+   "request_id": 2018,
+   "name": "BCM",
+   "sets": [
+    {
+     "name": "8F3084",
+     "items": [
+      {
+       "label": "Parts Number",
+       "kind": "ascii",
+       "did": 61930,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Homologation ID",
+       "kind": "ascii",
+       "did": 61934,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Accelerate Axis",
+       "kind": "mask",
+       "did": 512,
+       "byte_position": 27,
+       "byte_length": 1,
+       "mask": 16,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Z axis",
+       "off": "Y axis"
+      },
+      {
+       "label": "Service Mode",
+       "kind": "mask",
+       "did": 311,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "yes",
+       "off": "no"
+      },
+      {
+       "label": "Sidecar/TriGlide",
+       "kind": "mask",
+       "did": 305,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "yes",
+       "off": "no"
+      }
+     ]
+    },
+    {
+     "name": "90D6B4",
+     "items": [
+      {
+       "label": "Calibration Part Number",
+       "kind": "ascii",
+       "did": 61933,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Supplier Assembly P/N",
+       "kind": "ascii",
+       "did": 61945,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Software Configuration",
+       "kind": "hex",
+       "did": 4097,
+       "byte_position": 0,
+       "byte_length": 8,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Turn Signal / Stop Lamp",
+       "kind": "mask",
+       "did": 4097,
+       "byte_position": 2,
+       "byte_length": 1,
+       "mask": 16,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Turn signal lamps",
+       "off": "Dedicated brake lamp"
+      },
+      {
+       "label": "Fork Lock Switch Option",
+       "kind": "mask",
+       "did": 4097,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 128,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Present",
+       "off": "Not Present"
+      },
+      {
+       "label": "Remote Immobilization (Brazil)",
+       "kind": "mask",
+       "did": 4097,
+       "byte_position": 4,
+       "byte_length": 1,
+       "mask": 32,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Installed",
+       "off": "Not Installed"
+      },
+      {
+       "label": "Rider Assistance",
+       "kind": "mask",
+       "did": 4097,
+       "byte_position": 5,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      },
+      {
+       "label": "Run Lighting in Accessory",
+       "kind": "mask",
+       "did": 4097,
+       "byte_position": 2,
+       "byte_length": 1,
+       "mask": 4,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "ON (non CVO)",
+       "off": "OFF (non CVO)"
+      },
+      {
+       "label": "Perimeter Lighting",
+       "kind": "mask",
+       "did": 4097,
+       "byte_position": 2,
+       "byte_length": 1,
+       "mask": 8,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      },
+      {
+       "label": "TPMS Status",
+       "kind": "mask",
+       "did": 4097,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 32,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      },
+      {
+       "label": "TCU",
+       "kind": "mask",
+       "did": 4097,
+       "byte_position": 6,
+       "byte_length": 1,
+       "mask": 4,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      },
+      {
+       "label": "Hardware Part Number",
+       "kind": "ascii",
+       "did": 61841,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Radio",
+       "kind": "mask",
+       "did": 4097,
+       "byte_position": 6,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Installed",
+       "off": "Not Installed"
+      }
+     ]
+    }
+   ],
+   "rules": [
+    {
+     "prefix": "69991-11",
+     "set": 0
+    },
+    {
+     "prefix": "69991-11B",
+     "set": 0
+    },
+    {
+     "prefix": "69991-11C",
+     "set": 0
+    },
+    {
+     "prefix": "69992-12",
+     "set": 0
+    },
+    {
+     "prefix": "69992-12A",
+     "set": 0
+    },
+    {
+     "prefix": "69992-12B",
+     "set": 0
+    },
+    {
+     "prefix": "69993-11",
+     "set": 0
+    },
+    {
+     "prefix": "69993-11B",
+     "set": 0
+    },
+    {
+     "prefix": "69993-11C",
+     "set": 0
+    },
+    {
+     "prefix": "69994-12",
+     "set": 0
+    },
+    {
+     "prefix": "69994-12A",
+     "set": 0
+    },
+    {
+     "prefix": "69994-12B",
+     "set": 0
+    },
+    {
+     "prefix": "69994-12C",
+     "set": 0
+    },
+    {
+     "prefix": "69996-12",
+     "set": 0
+    },
+    {
+     "prefix": "69996-12A",
+     "set": 0
+    },
+    {
+     "prefix": "69996-12B",
+     "set": 0
+    },
+    {
+     "prefix": "69997-11B",
+     "set": 0
+    },
+    {
+     "prefix": "69997-11C",
+     "set": 0
+    },
+    {
+     "prefix": "41000168",
+     "set": 0
+    },
+    {
+     "prefix": "41000169",
+     "set": 0
+    },
+    {
+     "prefix": "41000341",
+     "set": 0
+    },
+    {
+     "prefix": "41000342",
+     "set": 0
+    },
+    {
+     "prefix": "41000349",
+     "set": 0
+    },
+    {
+     "prefix": "41000350",
+     "set": 0
+    },
+    {
+     "prefix": "41000341B",
+     "set": 0
+    },
+    {
+     "prefix": "41000342B",
+     "set": 0
+    },
+    {
+     "prefix": "41000348",
+     "set": 0
+    },
+    {
+     "prefix": "41000348B",
+     "set": 0
+    },
+    {
+     "prefix": "41000349B",
+     "set": 0
+    },
+    {
+     "prefix": "41000350B",
+     "set": 0
+    },
+    {
+     "prefix": "41000351",
+     "set": 0
+    },
+    {
+     "prefix": "41000351B",
+     "set": 0
+    },
+    {
+     "prefix": "41000341E",
+     "set": 0
+    },
+    {
+     "prefix": "41000342E",
+     "set": 0
+    },
+    {
+     "prefix": "41000349E",
+     "set": 0
+    },
+    {
+     "prefix": "41000350E",
+     "set": 0
+    },
+    {
+     "prefix": "41000351E",
+     "set": 0
+    },
+    {
+     "prefix": "41000663",
+     "set": 0
+    },
+    {
+     "prefix": "41000662",
+     "set": 0
+    },
+    {
+     "prefix": "41000351F",
+     "set": 0
+    },
+    {
+     "prefix": "41000350F",
+     "set": 0
+    },
+    {
+     "prefix": "41000349F",
+     "set": 0
+    },
+    {
+     "prefix": "41000348F",
+     "set": 0
+    },
+    {
+     "prefix": "41000342F",
+     "set": 0
+    },
+    {
+     "prefix": "41000341F",
+     "set": 0
+    },
+    {
+     "prefix": "41000674",
+     "set": 1
+    },
+    {
+     "prefix": "41000675",
+     "set": 1
+    },
+    {
+     "prefix": "41000678",
+     "set": 1
+    },
+    {
+     "prefix": "41000679",
+     "set": 1
+    },
+    {
+     "prefix": "41001169",
+     "set": 1
+    },
+    {
+     "prefix": "41001170",
+     "set": 1
+    },
+    {
+     "prefix": "41001171",
+     "set": 1
+    },
+    {
+     "prefix": "41001172",
+     "set": 1
+    },
+    {
+     "prefix": "41001169A",
+     "set": 1
+    },
+    {
+     "prefix": "41001170A",
+     "set": 1
+    },
+    {
+     "prefix": "41001171A",
+     "set": 1
+    },
+    {
+     "prefix": "41001172A",
+     "set": 1
+    }
+   ],
+   "default_set": 1
+  },
+  {
+   "request_id": 2000,
+   "name": "SCM",
+   "sets": [
+    {
+     "name": "91379C",
+     "items": [
+      {
+       "label": "Homologation ID",
+       "kind": "ascii",
+       "did": 61934,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Hardware Part Number",
+       "kind": "ascii",
+       "did": 61930,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "TSSM Security State",
+       "kind": "mask",
+       "did": 512,
+       "byte_position": 32,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Disarmed",
+       "off": "Armed"
+      },
+      {
+       "label": "Service Mode",
+       "kind": "mask",
+       "did": 4103,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      },
+      {
+       "label": "Transport Mode",
+       "kind": "mask",
+       "did": 512,
+       "byte_position": 3,
+       "byte_length": 1,
+       "mask": 2,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      },
+      {
+       "label": "FOB Low Battery Warning Feature",
+       "kind": "mask",
+       "did": 512,
+       "byte_position": 3,
+       "byte_length": 1,
+       "mask": 4,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      }
+     ]
+    }
+   ],
+   "rules": [],
+   "default_set": 0
+  },
+  {
+   "request_id": 2034,
+   "name": "SPEEDO",
+   "sets": [
+    {
+     "name": "8F32B4",
+     "items": [
+      {
+       "label": "Parts Number",
+       "kind": "ascii",
+       "did": 61930,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Calibration ID",
+       "kind": "ascii",
+       "did": 61933,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Vehicle identification number (VIN)",
+       "kind": "ascii",
+       "did": 61935,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Homologation ID",
+       "kind": "ascii",
+       "did": 61934,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Date ECU Reprogrammed",
+       "kind": "date",
+       "did": 61929,
+       "byte_position": 0,
+       "byte_length": 4,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      }
+     ]
+    },
+    {
+     "name": "A61D94",
+     "items": [
+      {
+       "label": "Hardware Part Number",
+       "kind": "ascii",
+       "did": 61843,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Serial number",
+       "kind": "ascii",
+       "did": 61836,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "VIN",
+       "kind": "ascii",
+       "did": 61840,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Odometer Accumulated(km)",
+       "kind": "num",
+       "did": 518,
+       "byte_position": 0,
+       "byte_length": 4,
+       "mask": 0,
+       "enum": 0,
+       "scale": 0.001,
+       "offset": 0.0,
+       "decimals": 1,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Odometer(km)",
+       "kind": "num",
+       "did": 518,
+       "byte_position": 4,
+       "byte_length": 4,
+       "mask": 0,
+       "enum": 0,
+       "scale": 0.001,
+       "offset": 0.0,
+       "decimals": 1,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Software Configuration",
+       "kind": "hex",
+       "did": 4097,
+       "byte_position": 0,
+       "byte_length": 8,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      }
+     ]
+    },
+    {
+     "name": "A629D4",
+     "items": [
+      {
+       "label": "Calibration Part Number",
+       "kind": "ascii",
+       "did": 61933,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Serial number",
+       "kind": "ascii",
+       "did": 61836,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "VIN",
+       "kind": "ascii",
+       "did": 61840,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Hardware Part Number",
+       "kind": "ascii",
+       "did": 61843,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      }
+     ]
+    }
+   ],
+   "rules": [
+    {
+     "prefix": "67263-11",
+     "set": 0
+    },
+    {
+     "prefix": "67264-11",
+     "set": 0
+    },
+    {
+     "prefix": "70701-11",
+     "set": 0
+    },
+    {
+     "prefix": "70702-11",
+     "set": 0
+    },
+    {
+     "prefix": "70708-11",
+     "set": 0
+    },
+    {
+     "prefix": "74774-11",
+     "set": 0
+    },
+    {
+     "prefix": "74775-11",
+     "set": 0
+    },
+    {
+     "prefix": "74776-11",
+     "set": 0
+    },
+    {
+     "prefix": "74777-11",
+     "set": 0
+    },
+    {
+     "prefix": "70900100",
+     "set": 0
+    },
+    {
+     "prefix": "70900100A",
+     "set": 0
+    },
+    {
+     "prefix": "70900121",
+     "set": 0
+    },
+    {
+     "prefix": "70900124",
+     "set": 0
+    },
+    {
+     "prefix": "70900275",
+     "set": 0
+    },
+    {
+     "prefix": "70900275A",
+     "set": 0
+    },
+    {
+     "prefix": "70900293",
+     "set": 0
+    },
+    {
+     "prefix": "70900294",
+     "set": 0
+    },
+    {
+     "prefix": "70900295",
+     "set": 0
+    },
+    {
+     "prefix": "70900369",
+     "set": 0
+    },
+    {
+     "prefix": "70900370",
+     "set": 0
+    },
+    {
+     "prefix": "70900371",
+     "set": 0
+    },
+    {
+     "prefix": "70900523",
+     "set": 0
+    },
+    {
+     "prefix": "70900524",
+     "set": 0
+    },
+    {
+     "prefix": "70900644",
+     "set": 0
+    },
+    {
+     "prefix": "70900645",
+     "set": 0
+    },
+    {
+     "prefix": "70900646",
+     "set": 0
+    },
+    {
+     "prefix": "70900801",
+     "set": 0
+    },
+    {
+     "prefix": "70900118D",
+     "set": 0
+    },
+    {
+     "prefix": "70900119C",
+     "set": 0
+    },
+    {
+     "prefix": "70900120C",
+     "set": 0
+    },
+    {
+     "prefix": "70900121D",
+     "set": 0
+    },
+    {
+     "prefix": "70900122C",
+     "set": 0
+    },
+    {
+     "prefix": "70900123C",
+     "set": 0
+    },
+    {
+     "prefix": "70900124D",
+     "set": 0
+    },
+    {
+     "prefix": "70900125C",
+     "set": 0
+    },
+    {
+     "prefix": "70900126C",
+     "set": 0
+    },
+    {
+     "prefix": "70900260C",
+     "set": 0
+    },
+    {
+     "prefix": "70900261B",
+     "set": 0
+    },
+    {
+     "prefix": "70900379C",
+     "set": 0
+    },
+    {
+     "prefix": "70900421C",
+     "set": 0
+    },
+    {
+     "prefix": "70900616B",
+     "set": 0
+    },
+    {
+     "prefix": "70900773B",
+     "set": 0
+    },
+    {
+     "prefix": "70900777B",
+     "set": 0
+    },
+    {
+     "prefix": "70900778B",
+     "set": 0
+    },
+    {
+     "prefix": "70900896",
+     "set": 0
+    },
+    {
+     "prefix": "70900897",
+     "set": 0
+    },
+    {
+     "prefix": "70900987",
+     "set": 0
+    },
+    {
+     "prefix": "70900988",
+     "set": 0
+    },
+    {
+     "prefix": "70900989",
+     "set": 0
+    },
+    {
+     "prefix": "70901100",
+     "set": 0
+    },
+    {
+     "prefix": "70901105",
+     "set": 1
+    },
+    {
+     "prefix": "70901201",
+     "set": 1
+    },
+    {
+     "prefix": "70901202",
+     "set": 0
+    },
+    {
+     "prefix": "70901203",
+     "set": 0
+    },
+    {
+     "prefix": "70901204",
+     "set": 0
+    },
+    {
+     "prefix": "70900971",
+     "set": 2
+    },
+    {
+     "prefix": "70900972",
+     "set": 2
+    },
+    {
+     "prefix": "70900973",
+     "set": 2
+    },
+    {
+     "prefix": "70901208",
+     "set": 2
+    },
+    {
+     "prefix": "70901209",
+     "set": 2
+    },
+    {
+     "prefix": "70901210",
+     "set": 2
+    },
+    {
+     "prefix": "70901218",
+     "set": 2
+    },
+    {
+     "prefix": "70901219",
+     "set": 2
+    },
+    {
+     "prefix": "70901220",
+     "set": 2
+    },
+    {
+     "prefix": "SERENGETI",
+     "set": 0
+    },
+    {
+     "prefix": "STREET",
+     "set": 0
+    }
+   ],
+   "default_set": 0
+  },
+  {
+   "request_id": 2033,
+   "name": "RADIO",
+   "sets": [
+    {
+     "name": "91A79C",
+     "items": [
+      {
+       "label": "VIN",
+       "kind": "ascii",
+       "did": 61935,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Hardware Part Number",
+       "kind": "ascii",
+       "did": 61930,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Module Configuration",
+       "kind": "hex",
+       "did": 61928,
+       "byte_position": 0,
+       "byte_length": 8,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Calibration Part Number",
+       "kind": "ascii",
+       "did": 61933,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Homologation ID",
+       "kind": "ascii",
+       "did": 61934,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Application Software PN",
+       "kind": "ascii",
+       "did": 61931,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "MEC",
+       "kind": "num",
+       "did": 61936,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Supplier Software P/N",
+       "kind": "ascii",
+       "did": 61937,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Input 1 Name",
+       "kind": "ascii",
+       "did": 262,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Input 2 Name",
+       "kind": "ascii",
+       "did": 263,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Input 3 Name",
+       "kind": "ascii",
+       "did": 264,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Radio Region Code",
+       "kind": "enum",
+       "did": 258,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 0,
+       "enum": 1,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Speaker Configuration",
+       "kind": "enum",
+       "did": 61928,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 0,
+       "enum": 2,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "CB",
+       "kind": "mask",
+       "did": 61928,
+       "byte_position": 1,
+       "byte_length": 1,
+       "mask": 2,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "CB Frequency",
+       "kind": "mask",
+       "did": 61928,
+       "byte_position": 1,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "FM",
+       "off": "AM"
+      },
+      {
+       "label": "Navigation",
+       "kind": "mask",
+       "did": 61928,
+       "byte_position": 1,
+       "byte_length": 1,
+       "mask": 8,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Internal",
+       "off": "External"
+      },
+      {
+       "label": "Bluetooth",
+       "kind": "mask",
+       "did": 265,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "Intercom",
+       "kind": "mask",
+       "did": 61928,
+       "byte_position": 1,
+       "byte_length": 1,
+       "mask": 4,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "SMS Text Messaging",
+       "kind": "mask",
+       "did": 268,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "AMP 1 Installed",
+       "kind": "mask",
+       "did": 256,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "AMP 2 Installed",
+       "kind": "mask",
+       "did": 257,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "Audio Input 1",
+       "kind": "mask",
+       "did": 259,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "Audio Input 2",
+       "kind": "mask",
+       "did": 260,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "Audio Input 3",
+       "kind": "enum",
+       "did": 261,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 0,
+       "enum": 3,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Rear Speaker Switch Installed",
+       "kind": "mask",
+       "did": 266,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "CB Option",
+       "kind": "mask",
+       "did": 267,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "XM/SDARS",
+       "kind": "mask",
+       "did": 267,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 2,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      },
+      {
+       "label": "HD Radio  (LCP)",
+       "kind": "mask",
+       "did": 267,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 4,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      },
+      {
+       "label": "DAB (LCP)",
+       "kind": "mask",
+       "did": 267,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 8,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      },
+      {
+       "label": "Amp1 (LCP)",
+       "kind": "mask",
+       "did": 267,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 16,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      },
+      {
+       "label": "Amp2 (LCP)",
+       "kind": "mask",
+       "did": 267,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 32,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      },
+      {
+       "label": "TPMS Installed",
+       "kind": "mask",
+       "did": 61928,
+       "byte_position": 1,
+       "byte_length": 1,
+       "mask": 128,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "Wireless Headset (Req. min. Radio sw v1.21.2.1)",
+       "kind": "mask",
+       "did": 61928,
+       "byte_position": 1,
+       "byte_length": 1,
+       "mask": 64,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      }
+     ]
+    },
+    {
+     "name": "91AF0C",
+     "items": [
+      {
+       "label": "VIN",
+       "kind": "ascii",
+       "did": 61935,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Hardware Part Number",
+       "kind": "ascii",
+       "did": 61930,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Module Configuration",
+       "kind": "hex",
+       "did": 61928,
+       "byte_position": 0,
+       "byte_length": 8,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Calibration Part Number",
+       "kind": "ascii",
+       "did": 61933,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Homologation ID",
+       "kind": "ascii",
+       "did": 61934,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Application Software PN",
+       "kind": "ascii",
+       "did": 61931,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "MEC",
+       "kind": "num",
+       "did": 61936,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Supplier Software P/N",
+       "kind": "ascii",
+       "did": 61937,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Speaker Configuration",
+       "kind": "enum",
+       "did": 61928,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 0,
+       "enum": 4,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Radio Region Code",
+       "kind": "enum",
+       "did": 258,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 0,
+       "enum": 1,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Digital Audio Broadcast",
+       "kind": "enum",
+       "did": 61928,
+       "byte_position": 3,
+       "byte_length": 1,
+       "mask": 0,
+       "enum": 5,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Rear Speaker Switch Installed",
+       "kind": "mask",
+       "did": 266,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "Navigation",
+       "kind": "mask",
+       "did": 61928,
+       "byte_position": 1,
+       "byte_length": 1,
+       "mask": 8,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Internal",
+       "off": "External"
+      },
+      {
+       "label": "TPMS Installed",
+       "kind": "mask",
+       "did": 61928,
+       "byte_position": 1,
+       "byte_length": 1,
+       "mask": 128,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "AMP 1 Installed",
+       "kind": "mask",
+       "did": 256,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "AMP 2 Installed",
+       "kind": "mask",
+       "did": 257,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "Audio Input 1",
+       "kind": "enum",
+       "did": 259,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 0,
+       "enum": 6,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Audio Input 2",
+       "kind": "enum",
+       "did": 260,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 0,
+       "enum": 7,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Audio Input 3",
+       "kind": "enum",
+       "did": 261,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 0,
+       "enum": 3,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "CB",
+       "kind": "mask",
+       "did": 61928,
+       "byte_position": 1,
+       "byte_length": 1,
+       "mask": 2,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "CB Frequency",
+       "kind": "mask",
+       "did": 61928,
+       "byte_position": 1,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "FM",
+       "off": "AM"
+      },
+      {
+       "label": "Intercom",
+       "kind": "mask",
+       "did": 61928,
+       "byte_position": 1,
+       "byte_length": 1,
+       "mask": 4,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Yes",
+       "off": "No"
+      },
+      {
+       "label": "Wireless Headset Interface Module",
+       "kind": "mask",
+       "did": 61928,
+       "byte_position": 1,
+       "byte_length": 1,
+       "mask": 64,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      },
+      {
+       "label": "Bluetooth",
+       "kind": "mask",
+       "did": 265,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      },
+      {
+       "label": "Apple CarPlay Mic Type",
+       "kind": "enum",
+       "did": 61928,
+       "byte_position": 4,
+       "byte_length": 1,
+       "mask": 0,
+       "enum": 8,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Apple Siri",
+       "kind": "enum",
+       "did": 61928,
+       "byte_position": 4,
+       "byte_length": 1,
+       "mask": 0,
+       "enum": 9,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "SMS Text Messaging",
+       "kind": "mask",
+       "did": 268,
+       "byte_position": 0,
+       "byte_length": 1,
+       "mask": 1,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "Enabled",
+       "off": "Disabled"
+      }
+     ]
+    }
+   ],
+   "rules": [
+    {
+     "prefix": "76000075C",
+     "set": 0
+    },
+    {
+     "prefix": "76000779",
+     "set": 1
+    },
+    {
+     "prefix": "76000780",
+     "set": 1
+    },
+    {
+     "prefix": "76000781",
+     "set": 1
+    },
+    {
+     "prefix": "76000783",
+     "set": 1
+    },
+    {
+     "prefix": "76000784",
+     "set": 1
+    },
+    {
+     "prefix": "76000785",
+     "set": 1
+    },
+    {
+     "prefix": "76000786",
+     "set": 1
+    },
+    {
+     "prefix": "76000787",
+     "set": 1
+    },
+    {
+     "prefix": "76000796",
+     "set": 1
+    },
+    {
+     "prefix": "76000797",
+     "set": 1
+    }
+   ],
+   "default_set": 0
+  },
+  {
+   "request_id": 2019,
+   "name": "LHC",
+   "sets": [
+    {
+     "name": "91B60C",
+     "items": [
+      {
+       "label": "Hardware Part Number",
+       "kind": "ascii",
+       "did": 61930,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Date ECU Reprogrammed",
+       "kind": "date",
+       "did": 61929,
+       "byte_position": 0,
+       "byte_length": 4,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Application Software PN",
+       "kind": "ascii",
+       "did": 61931,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Assembly Part Number",
+       "kind": "ascii",
+       "did": 61931,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      }
+     ]
+    }
+   ],
+   "rules": [],
+   "default_set": 0
+  },
+  {
+   "request_id": 2021,
+   "name": "RHC",
+   "sets": [
+    {
+     "name": "91B874",
+     "items": [
+      {
+       "label": "Hardware Part Number",
+       "kind": "ascii",
+       "did": 61930,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Date ECU Reprogrammed",
+       "kind": "date",
+       "did": 61929,
+       "byte_position": 0,
+       "byte_length": 4,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Application Software PN",
+       "kind": "ascii",
+       "did": 61931,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Assembly Part Number",
+       "kind": "ascii",
+       "did": 61931,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      }
+     ]
+    }
+   ],
+   "rules": [],
+   "default_set": 0
+  },
+  {
+   "request_id": 2023,
+   "name": "EHCU",
+   "sets": [
+    {
+     "name": "93AD68",
+     "items": [
+      {
+       "label": "VIN",
+       "kind": "ascii",
+       "did": 61840,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Hardware Part Number",
+       "kind": "ascii",
+       "did": 61930,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Calibration Part Number",
+       "kind": "ascii",
+       "did": 61933,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Date ECU Reprogrammed",
+       "kind": "date",
+       "did": 61929,
+       "byte_position": 0,
+       "byte_length": 4,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Homologation ID",
+       "kind": "ascii",
+       "did": 61934,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Application Software PN",
+       "kind": "ascii",
+       "did": 61931,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Assembly Part Number",
+       "kind": "ascii",
+       "did": 61932,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      }
+     ]
+    },
+    {
+     "name": "A646B4",
+     "items": [
+      {
+       "label": "VIN",
+       "kind": "ascii",
+       "did": 61935,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Hardware Part Number",
+       "kind": "ascii",
+       "did": 61930,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Calibration Part Number",
+       "kind": "ascii",
+       "did": 61933,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Date ECU Reprogrammed",
+       "kind": "date",
+       "did": 61929,
+       "byte_position": 0,
+       "byte_length": 4,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Homologation ID",
+       "kind": "ascii",
+       "did": 61934,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Application Software PN",
+       "kind": "ascii",
+       "did": 61931,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      },
+      {
+       "label": "Assembly Part Number",
+       "kind": "ascii",
+       "did": 61932,
+       "byte_position": 0,
+       "byte_length": 0,
+       "mask": 0,
+       "enum": 0,
+       "scale": 1.0,
+       "offset": 0.0,
+       "decimals": 0,
+       "on": "",
+       "off": ""
+      }
+     ]
+    }
+   ],
+   "rules": [
+    {
+     "prefix": "41100110",
+     "set": 0
+    },
+    {
+     "prefix": "41100112",
+     "set": 1
+    },
+    {
+     "prefix": "41100123",
+     "set": 1
+    },
+    {
+     "prefix": "41100130",
+     "set": 0
+    }
+   ],
+   "default_set": 1
+  }
+ ]
+}
