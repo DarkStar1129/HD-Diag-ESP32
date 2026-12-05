@@ -113,19 +113,20 @@ SCM's 7D0/7D8 IDs, and how the adapter reports "response pending").
 
 | Path | What it is |
 |---|---|
-| `tools/gen_tables.py` | Generates `hd_diag/data/*.json` from the firmware headers (`src/core/config.h`, `src/diagnostics/hd_dtc_db.h`, `src/diagnostics/ecu_info_data.h`, `src/diagnostics/vin_data.h`) and the web UI's live-data labels (`web_src/js/04-live-inputs.js`). The firmware headers are the single source of truth; CI fails if the JSON is stale. **Run it after changing those headers.** |
+| `tools/gen_tables.py` | Generates `hd_diag/data/*.json` from the firmware headers (`src/core/config.h`, `src/diagnostics/hd_dtc_db.h`, `src/diagnostics/ecu_info_data.h`, `src/diagnostics/vin_data.h`) the web UI's live-data labels (`web_src/js/04-live-inputs.js`) and the output-test tables (`src/modules/*/*_outputs_data.h`). The firmware headers are the single source of truth; CI fails if the JSON is stale. **Run it after changing those headers.** |
 | `hd_diag/tables.py` | Loads the generated data: modules, service and DID IDs, DTC descriptions, ECU-info items. |
 | `hd_diag/transport/` | The adapter interface (`Transport`); `PyCanTransport` (any python-can interface + ISO-TP via can-isotp, framed like the firmware: 8-byte frames padded with 0x00, Flow Control `30 00 00`); `StnTransport` (OBDLink EX and other STN/ELM327 adapters: text commands over USB serial, ISO-TP reassembled here). |
 | `hd_diag/uds.py` | Small UDS client: sessions, tester present, response-pending (NRC 0x78) waits, read DID, read/clear DTCs, readable negative-response errors. |
 | `hd_diag/dtc.py` | DTC decoding with the same text as the firmware (`P0107-00`, status, description). |
 | `hd_diag/ecu_info.py`, `vin.py`, `text.py` | ECU identification (item set chosen by part / calibration number, exactly like the firmware), VIN reading and decoding. Ports of `ecu_info.cpp`, `vin_decode.cpp` and `cleanAsciiString`. |
 | `hd_diag/live.py`, `live_session.py` | Live data: layout rules and DID 0x0200 decoders (ports of `classify*CalibrationId` and `parse*Inputs0200`), unit conversion; polling several modules with TesterPresent keep-alive; CSV recording. |
+| `hd_diag/outputs.py` | Output-test catalogue (Phase 4, in progress): every test per module, the test sets and the rule that picks one from the calibration ID / part number. |
 | `hd_diag/scan.py` | Which modules answer (each module asked directly, so it works on every adapter). |
 | `hd_diag/cli.py` | The `hd-diag` command. |
 | `hd_diag/connection.py` | Opening an adapter - shared by the command line and the GUI. |
 | `hd_diag/gui/` | The desktop app (PySide6): `main_window.py` (top bar, sidebar, activity log, background tasks), `pages.py`, `live_page.py` (tiles, charts, value list, CSV), `theme.py` (dark theme, orange accent). |
 | `hd_diag/sim/` | Simulated modules (ECM, ABS, BCM, speedometer, security module) with a simulated ride for live data (`ride.py`) on a CAN bus - virtual now; on a real bus later via the CANable, e.g. to act as a bike for the ESP32 firmware - plus an emulated OBDLink/STN adapter. Simulated data is synthetic. |
-| `tests/` | Tables vs. firmware; **parity tests that compile the firmware's own C++** (VIN decoder, ECU-info decoding, ASCII cleaning, live-data decoders and layout rules) and compare thousands of inputs with the Python ports; DTC decoding; client <-> simulated bike over a virtual CAN bus and over the emulated OBDLink; the raw frame format; the CLI. |
+| `tests/` | Tables vs. firmware; **parity tests that compile the firmware's own C++** (VIN decoder, ECU-info decoding, ASCII cleaning, live-data decoders and layout rules, output-test tables and test-set rules) and compare thousands of inputs with the Python ports; DTC decoding; client <-> simulated bike over a virtual CAN bus and over the emulated OBDLink; the raw frame format; the CLI. |
 
 ## Plan
 
