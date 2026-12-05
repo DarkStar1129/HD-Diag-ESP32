@@ -96,7 +96,22 @@ def main() -> int:
     live.scroll.verticalScrollBar().setValue(live.scroll.verticalScrollBar().maximum())
     shot("Live Data", "06b-live-data-values")
     live.stop()
-    shot("Output Tests", "07-output-tests-placeholder")
+    outputs = win.page_widgets["Output Tests"]
+    win.show_page("Output Tests")
+    outputs.sim_mode.setCurrentIndex(outputs.sim_mode.findData("engine_off"))
+    outputs.module.setCurrentIndex(outputs.module.findData("ECM"))
+    outputs.open()
+    settle()
+    outputs.rows["fan_a"]["buttons"]["toggle"].click()
+    outputs.rows["throttle_actuator_sweep"]["buttons"]["run"].click()
+    outputs.rows["idle_speed_control"]["buttons"]["step1"].click()      # refused: needs the engine running
+    deadline = time.monotonic() + 3.2
+    while time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    outputs.scroll.verticalScrollBar().setValue(outputs.tests_card.y() - 150)
+    shot("Output Tests", "07-output-tests")
+    outputs.close_session("screenshots done", wait=True)
     shot("Security & Key Fobs", "08-security-placeholder")
     shot("Settings", "09-settings")
     win.disconnect()

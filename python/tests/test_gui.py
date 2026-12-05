@@ -122,7 +122,7 @@ def test_offline_lookup_and_placeholders(win):
     dtc.lookup_input.setText("p0608")
     dtc.lookup()
     assert "VSS Control Module Fail" in dtc.lookup_result.text()
-    for name in ("Output Tests", "Special Functions", "Security & Key Fobs"):
+    for name in ("Special Functions", "Security & Key Fobs"):
         assert win.page_widgets[name].badge == "PLACEHOLDER"
     security_labels = win.page_widgets["Security & Key Fobs"].findChildren(QLabel)
     assert any("legally own" in lab.text() for lab in security_labels)   # the Phase 5 disclaimer is shown
@@ -187,3 +187,55 @@ def test_live_data_chart_selection_and_disconnect(win):
     assert ("ECM", "map_kpa") not in live.strips
     win.disconnect()                                   # stops the stream before closing the adapter
     assert not live.running and win.conn is None and win.streaming is None
+
+
+def test_output_tests_page(win, monkeypatch):
+    win.connect_adapter("sim")
+    settle(win)
+    page = win.page_widgets["Output Tests"]
+    win.show_page("Output Tests")
+    assert page.sim_mode.isVisible()
+    page.sim_mode.setCurrentIndex(page.sim_mode.findData("engine_off"))
+    assert win.conn.ride.mode == "engine_off"
+    page.module.setCurrentIndex(page.module.findData("ECM"))
+    page.open()
+    settle(win)
+    assert page.session is not None and win.streaming == "Output tests  ·  ECM"
+    assert list(page.rows)[:3] == ["chassis_fan", "fan_a", "fan_b"]
+    ecm = win.conn.sim_modules["ECM"]
+
+    page.rows["fan_a"]["buttons"]["toggle"].click()                        # on at once, no confirmation
+    wait_for(win, lambda: "fan_a" in page.session.running)
+    wait_for(win, lambda: page.rows["fan_a"]["state"].text().startswith("ON"))
+    assert ecm.unlocked and 0x0501 in ecm.io_active
+    assert page.rows["fan_a"]["buttons"]["toggle"].text() == "Off"
+    assert not win.run_task("other", lambda: None, lambda _r: None)        # the bus is in use
+    page.rows["fan_a"]["buttons"]["toggle"].click()
+    wait_for(win, lambda: "fan_a" not in page.session.running and not ecm.energized)
+
+    page.rows["idle_speed_control"]["buttons"]["step1"].click()            # needs the engine running: refused
+    wait_for(win, lambda: "needs the engine running" in page.status.text())
+    page.rows["throttle_actuator_sweep"]["buttons"]["run"].click()
+    wait_for(win, lambda: page.rows["throttle_actuator_sweep"]["state"].text().startswith("Running"))
+    page.stop_all_btn.click()
+    wait_for(win, lambda: not page.session.running and not ecm.energized)
+
+    page.rows["chassis_fan"]["buttons"]["toggle"].click()
+    wait_for(win, lambda: 0x0509 in ecm.io_active)
+    win.show_page("Live Data")                                              # leaving the page returns control
+    wait_for(win, lambda: page.session is None and not ecm.energized and win.streaming is None)
+    wait_for(win, lambda: ecm.session == 0x01)
+    assert "Outputs closed (left the page)" in win.log_view.toPlainText()
+
+    win.show_page("Output Tests")
+    page.module.setCurrentIndex(page.module.findData("ABS"))
+    page.open()
+    settle(win)
+    monkeypatch.setattr(page.session, "read_speed", lambda: None)
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.Yes)
+    page.rows["pump_motor_voltage"]["buttons"]["run"].click()
+    wait_for(win, lambda: "pump_motor_voltage" in page.session.running)
+    assert asked and "stationary" in asked[0]
+    win.disconnect()                                                        # disconnect returns control first
+    assert page.session is None and win.streaming is None

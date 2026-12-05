@@ -15,6 +15,7 @@ from .. import __version__
 from ..connection import Connection, open_connection
 from . import pages, theme
 from .live_page import LiveDataPage
+from .outputs_page import OutputsPage
 from .widgets import run_in_background
 
 
@@ -25,7 +26,7 @@ class MainWindow(QMainWindow):
         ("ECU Info", pages.EcuInfoPage),
         ("Trouble Codes", pages.DtcPage),
         ("Live Data", LiveDataPage),
-        ("Output Tests", pages.OutputsPage),
+        ("Output Tests", OutputsPage),
         ("Special Functions", pages.SpecialFunctionsPage),
         ("Security & Key Fobs", pages.SecurityPage),
         ("Settings", pages.SettingsPage),
@@ -62,7 +63,7 @@ class MainWindow(QMainWindow):
             self.page_widgets[name] = page
             self.stack.addWidget(page)
             item = QListWidgetItem(name)
-            if name in ("Output Tests", "Special Functions", "Security & Key Fobs"):
+            if name in ("Special Functions", "Security & Key Fobs"):
                 item.setToolTip("Placeholder - coming in a later phase")
                 item.setText(f"{name}  ·  soon")
             self.nav.addItem(item)
@@ -119,6 +120,9 @@ class MainWindow(QMainWindow):
         return bar
 
     def _show_page(self, index: int) -> None:
+        previous = self.stack.currentWidget()
+        if previous is not None and self.stack.indexOf(previous) != index:
+            previous.on_hidden()
         self.stack.setCurrentIndex(index)
         self.stack.currentWidget().on_shown()
 
@@ -154,7 +158,8 @@ class MainWindow(QMainWindow):
             page.update_state(connected, self.busy or self.streaming is not None)
 
     def set_streaming(self, description: str | None) -> None:
-        """Live Data reads continuously: other bike operations wait until it is stopped (one bus, one client)."""
+        """Live Data / Output Tests talk to the bike continuously: other bike operations wait until they are
+        stopped (one bus, one client)."""
         self.streaming = description
         self._refresh_state()
 
@@ -221,6 +226,7 @@ class MainWindow(QMainWindow):
         live = self.page_widgets["Live Data"]
         live.stop()
         live.wait_idle()
+        self.page_widgets["Output Tests"].close_session("disconnect", wait=True)
         try:
             self.conn.close()
         finally:
