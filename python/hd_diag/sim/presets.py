@@ -12,6 +12,7 @@ calibration ID selects - so the app has to identify the layout correctly to show
 """
 from __future__ import annotations
 
+from .. import security
 from ..live import LIVE_DID, choose_layout
 from ..tables import module
 from .module import SimModule, StoredDtc
@@ -25,6 +26,32 @@ SIM_ABS_CALIBRATION = b"41100060"        # ABS rule "41100060" -> item set 0
 SIM_BCM_PART_NUMBER = b"41000674"        # BCM rule "41000674" -> item set 1
 SIM_SPEEDO_CALIBRATION = b"70901105"     # SPEEDO rule "70901105" -> item set 1 (odometer items)
 SIM_ODOMETER_M = 12_345_678              # 12,345.678 km
+SIM_SPEEDO_CAL = 1840                    # ECM speedometer calibration value (DID 0x0100), made up
+
+# Output tests: the simulated ECM wants security access for these requests (NRC 0x33 until unlocked), so the
+# app's unlock-and-retry path is exercised; the purge / idle-speed tests work without it, as their database entry
+# says. The speedometer wants it for the tachometer sweep only.
+_ECM_SECURE_PREFIXES = tuple(bytes.fromhex(h) for h in ("2F0505", "2F0506", "2F0501", "2F0509", "2F0507", "31", "2E"))
+
+
+def _ecm_needs_security(request: bytes) -> bool:
+    return request.startswith(_ECM_SECURE_PREFIXES)
+
+
+def _speedo_needs_security(request: bytes) -> bool:
+    return len(request) == 9 and request[:4] == b"\x2F\x05\x00\x03" and request[4:6] == b"\0\0" and any(request[6:])
+
+
+def _ecm_key_for(dids: dict[int, bytes]):
+    """The ECM's seed -> key, with the table and flag its own identification selects (as the firmware computes it)."""
+    def reply(did: int) -> bytes | None:
+        return bytes((0x62, did >> 8, did & 0xFF)) + dids[did] if did in dids else None
+
+    def key(seed: bytes) -> bytes:
+        f1f4 = reply(0xF1F4)
+        table = security.ecm_select_table(reply(0xF1EA), f1f4, reply(0xF1EC))
+        return security.ecm_key(seed, security.ecm_flag(f1f4), table)
+    return key
 
 
 def _live(ride: RideModel | None, name: str, ident: bytes, encoder) -> dict:
@@ -35,16 +62,19 @@ def _live(ride: RideModel | None, name: str, ident: bytes, encoder) -> dict:
 
 
 def SimEcm(ride: RideModel | None = None) -> SimModule:  # noqa: N802 - reads like a class at the call site
-    """Engine Control Module (0x7E0). F1EF answers "response pending" first. Three stored DTCs (one pending-only)."""
-    return SimModule(
+    """Engine Control Module (0x7E0). F1EF answers "response pending" first. Three stored DTCs (one pending-only).
+    Output tests and writes need the extended session; most need security access (seed/key from the firmware)."""
+    ecm = SimModule(
         module=module("ECM"),
         dids={
             0xF1EF: SIM_VIN, 0xF190: SIM_VIN,
             0xF1EA: SIM_ECM_PART_NUMBER,
             0xF1ED: SIM_ECM_CALIBRATION,
             0xF1EE: b"SIM-HOMOLOGATION",
-            0xF193: b"SIM-ECM-HW-01",
+            0xF193: SIM_ECM_CALIBRATION,                                # calibration ID (picks the output tests)
             0xF1EC: b"SIM-ECM-ASSY-01",
+            0xF1F4: bytes([0x01, 0x45, 0x00, 0x00]),                     # security key flag (byte 1)
+            0x0100: SIM_SPEEDO_CAL.to_bytes(2, "big"),                   # speedometer calibration
             0xF1E7: bytes([0x00]),                                       # not race tuned
             0xF1E8: bytes([0x10, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00]),  # EITMS bit set
             0x1001: bytes([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08]),
@@ -62,7 +92,11 @@ def SimEcm(ride: RideModel | None = None) -> SimModule:  # noqa: N802 - reads li
             StoredDtc(0xC1, 0x00, 0x01, 0x09),   # U0100-01 test failed + confirmed
             StoredDtc(0xA2, 0x06, 0x00, 0x04),   # B2206-00 pending only (hidden by the default mask 0x09)
         ],
+        needs_security=_ecm_needs_security,
+        writable_dids={0x0100, 0xF1E8},
     )
+    ecm.key_for_seed = _ecm_key_for(ecm.dids)
+    return ecm
 
 
 def SimAbs(ride: RideModel | None = None) -> SimModule:  # noqa: N802
@@ -113,6 +147,8 @@ def SimSpeedo(ride: RideModel | None = None) -> SimModule:  # noqa: N802
         },
         dynamic_dids=_live(ride, "SPEEDO", SIM_SPEEDO_CALIBRATION,
                            lambda values, layout: encode_gen(values, "SPEEDO", layout)),
+        key_for_seed=security.spdo_key,
+        needs_security=_speedo_needs_security,
     )
 
 
