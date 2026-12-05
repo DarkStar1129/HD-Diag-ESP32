@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of HD-Diag-ESP32 (based on ESP32-HD by Henzulea Daniel) - see LICENSE.
-"""Command-line tool: read-only diagnostics and live data, plus clearing DTCs.
+"""Command-line tool: diagnostics, live data, clearing DTCs and output tests.
 
     hd-diag --adapter sim scan --dtc                  # simulated bike, no hardware
     hd-diag --adapter canable scan                    # CANable PRO, candleLight firmware
@@ -8,6 +8,8 @@
     hd-diag --adapter obdlink --port COM4 vin         # OBDLink EX
     hd-diag dtc lookup P0107                          # offline, no adapter needed
     hd-diag live ECM ABS --csv ride.csv               # live data, shown in the terminal and recorded
+    hd-diag outputs BCM                               # the output tests this module offers
+    hd-diag output BCM brake_light --seconds 5        # run one (Ctrl+C returns control at once)
 """
 from __future__ import annotations
 
@@ -24,6 +26,8 @@ from .dtc import DtcRecord, lookup_description
 from .ecu_info import read_ecu_info, read_vehicle
 from .live import supported_modules, to_display_units
 from .live_session import CsvRecorder, LiveSample, LiveSession
+from .output_session import OutputRefused, OutputSession, SpeedUnknown
+from .outputs import output_modules, profiles
 from .scan import scan
 from .connection import ADAPTER_KEYS, open_connection
 from .transport import PyCanTransport, TransportError
@@ -36,7 +40,7 @@ def open_client(args):
     """Yield a UdsClient for the chosen adapter (the simulated bike runs while the client is open)."""
     try:
         conn = open_connection(args.adapter, port=args.port, channel=args.channel, bitrate=args.bitrate,
-                               baud=args.baud, serial_log=args.serial_log)
+                               baud=args.baud, serial_log=args.serial_log, sim_mode=args.sim_mode)
     except ValueError as exc:
         raise SystemExit(f"--adapter {args.adapter}: {exc} - pass it with --port")
     with conn:
@@ -253,6 +257,99 @@ def cmd_live(args) -> int:
     return 0
 
 
+# ---- output tests ---------------------------------------------------------------------------------------------
+def _output_module(name: str) -> str:
+    name = _module(name).name
+    if name not in output_modules():
+        raise SystemExit(f"{name} has no output tests - modules with tests: {', '.join(output_modules())}")
+    return name
+
+
+def _describe_kind(kind) -> str:
+    if kind.mode == "pulse":
+        how = f"pulse, {kind.delay_s} s"
+    elif kind.mode == "onoff":
+        how = "on/off"
+    else:
+        how = "steps " + " ".join(f"[{i}]{s.value}" for i, s in enumerate(kind.steps))
+    rule = {"running": ", engine running", "off": ", engine off"}.get(kind.engine, "")
+    return f"{how}{rule}"
+
+
+def _open_outputs(args, client) -> OutputSession:
+    session = OutputSession(client, _output_module(args.module))
+    session.identify()
+    if args.set is not None:
+        sets = profiles(session.name)
+        if not 0 <= args.set < len(sets):
+            raise SystemExit(f"--set must be 0..{len(sets) - 1} for {session.name}")
+        session.set_profile(args.set)
+    return session
+
+
+def cmd_outputs(args) -> int:
+    with open_client(args) as client:
+        session = _open_outputs(args, client)
+        sets = profiles(session.name)
+        if args.json:
+            _emit_json({"module": session.name, "id": session.ident,
+                        "test_set": session.profile.name if session.profile else None,
+                        "test_sets": [p.name for p in sets],
+                        "tests": [asdict(k) for k in session.kinds]})
+            return 0
+        print(f"{session.name} {session.ident or '(no ID read)'}: "
+              f"test set {session.profile.name if session.profile else 'none'}")
+        if session.profile is None:
+            print("The database has no tests for this module - choose a set with --set:")
+            for p in sets:
+                print(f"  --set {p.index}  {p.name} ({len(p.kinds)} tests)")
+            return 1
+        width = max(len(k.key) for k in session.kinds)
+        for kind in session.kinds:
+            print(f"  {kind.key:<{width}}  {kind.name} ({_describe_kind(kind)})")
+            if kind.warn:
+                print(f"  {'':<{width}}  ! {kind.warn}")
+        session.close()
+    return 0
+
+
+def cmd_output(args) -> int:
+    with open_client(args) as client:
+        session = _open_outputs(args, client)
+        try:
+            kind = session.kind(args.key)
+        except OutputRefused as exc:
+            raise SystemExit(f"{exc} - list them with: hd-diag outputs {session.name}")
+        if kind.warn:
+            print(f"Note: {kind.warn}", file=sys.stderr)
+        try:
+            print(session.start(kind.key, step=args.step, allow_unknown_speed=args.speed_unknown_ok), flush=True)
+        except SpeedUnknown as exc:
+            print(f"{exc}. If it is, run again with --speed-unknown-ok.", file=sys.stderr)
+            return 2
+        except OutputRefused as exc:
+            print(f"Not started: {exc}", file=sys.stderr)
+            session.close()
+            return 2
+        deadline = time.monotonic() + args.seconds if args.seconds else None
+        if kind.mode != "pulse":
+            print("Ctrl+C returns control to the module." + (f" Stopping after {args.seconds:g} s." if deadline
+                  else " The firmware time limit applies."), file=sys.stderr, flush=True)
+        try:
+            while kind.key in session.running and (deadline is None or time.monotonic() < deadline):
+                session.heartbeat()
+                for event in session.tick():
+                    print(event, flush=True)
+                time.sleep(0.1)
+        except KeyboardInterrupt:
+            print("", file=sys.stderr)
+        finally:
+            if kind.key in session.running:
+                print(session.stop(kind.key), flush=True)
+            session.close()
+    return 0
+
+
 def cmd_selftest(_args) -> int:
     channel = f"hd-selftest-{uuid.uuid4().hex[:8]}"
     ecm = tables.module("ECM")
@@ -278,7 +375,7 @@ def cmd_selftest(_args) -> int:
 
 # ---- argument parsing -----------------------------------------------------------------------------------------
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="hd-diag", description="HD-Diag-ESP32 for a laptop - read-only diagnostics "
+    p = argparse.ArgumentParser(prog="hd-diag", description="HD-Diag-ESP32 for a laptop - diagnostics and output tests "
                                 "for 2014+ Harley-Davidson CAN bikes (bike on a stand, ignition on).")
     p.add_argument("--version", action="version", version=f"hd-diag {__version__}")
     p.add_argument("--adapter", choices=ADAPTER_KEYS, default="sim",
@@ -290,6 +387,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--baud", type=int, default=115200, help="serial speed for obdlink (default 115200)")
     p.add_argument("--serial-log", help="obdlink: append the whole adapter conversation to this file")
     p.add_argument("--json", action="store_true", help="machine-readable output")
+    p.add_argument("--sim-mode", choices=["ride", "idle", "engine_off"], default="ride",
+                   help="simulated bike only: riding (default), parked with the engine idling, or engine off")
     sub = p.add_subparsers(dest="command", required=True)
 
     sub.add_parser("adapter", help="open the adapter and show what it is").set_defaults(func=cmd_adapter)
@@ -329,6 +428,21 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--no-redraw", action="store_true", help="print each reading below the last instead of "
                    "redrawing the screen")
     s.set_defaults(func=cmd_live)
+
+    s = sub.add_parser("outputs", help="list a module's output tests (the set its software supports)")
+    s.add_argument("module", help=", ".join(output_modules()))
+    s.add_argument("--set", type=int, help="use this test set instead of the automatic choice (see the list)")
+    s.set_defaults(func=cmd_outputs)
+    s = sub.add_parser("output", help="run one output test - it starts at once; Ctrl+C returns control")
+    s.add_argument("module", help=", ".join(output_modules()))
+    s.add_argument("key", help="test key from 'hd-diag outputs MODULE'")
+    s.add_argument("--seconds", type=float, help="on/off and stepped tests: stop after this long "
+                   "(default: until Ctrl+C; the firmware limits of 60 s / 120 s always apply)")
+    s.add_argument("--step", type=int, help="stepped tests: go to this step (index from the list)")
+    s.add_argument("--set", type=int, help="use this test set instead of the automatic choice")
+    s.add_argument("--speed-unknown-ok", action="store_true",
+                   help="ABS: start even if no module reports wheel speed (you confirm the bike is stationary)")
+    s.set_defaults(func=cmd_output)
 
     sub.add_parser("selftest", help="end-to-end test against a simulated ECM (no hardware)").set_defaults(
         func=cmd_selftest)

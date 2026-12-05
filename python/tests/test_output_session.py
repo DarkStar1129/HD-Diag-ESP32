@@ -2,8 +2,11 @@
 # Part of HD-Diag-ESP32 (based on ESP32-HD by Henzulea Daniel) - see LICENSE.
 """Output tests against the simulated bike: test-set choice, security access, every interlock, time limits,
 the operator deadman, keep-alive and clean release."""
+import json
+
 import pytest
 
+from hd_diag.cli import main
 from hd_diag.output_session import OutputRefused, OutputSession, SpeedUnknown
 
 
@@ -196,3 +199,24 @@ def test_close_without_activity_sends_nothing(bike_client, bike, clock):
     assert bike["SPEEDO"].requests_seen == []
     with pytest.raises(OutputRefused, match="Unknown output"):
         s.start("nope")
+
+
+def test_cli_outputs_and_output(capsys):
+    assert main(["outputs", "ECM"]) == 0
+    out = capsys.readouterr().out
+    assert "test set 64B6A0" in out and "idle_speed_control" in out and "[1]1100" in out
+    assert main(["outputs", "BCM"]) == 1                                    # no automatic set: list them
+    assert "--set 0  Lamps + Fuel pump & Alarm" in capsys.readouterr().out
+    assert main(["--json", "outputs", "BCM", "--set", "2"]) == 0
+    assert json.loads(capsys.readouterr().out)["test_set"] == "Lamps + Coolant Pump"
+
+    assert main(["output", "ECM", "fan_a", "--seconds", "0.2"]) == 2        # riding: engine-off test refused
+    assert "engine running" in capsys.readouterr().err
+    assert main(["--sim-mode", "engine_off", "output", "ECM", "fan_a", "--seconds", "0.2"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["Fan A ON", "Fan A stopped - control returned to ECM"]
+    assert main(["--sim-mode", "idle", "output", "ECM", "idle_speed_control", "--step", "1", "--seconds", "0.1"]) == 0
+    assert "set to 1100" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="RADIO has no output tests"):
+        main(["outputs", "RADIO"])
+    with pytest.raises(SystemExit, match="Unknown output"):
+        main(["output", "ECM", "nope"])
