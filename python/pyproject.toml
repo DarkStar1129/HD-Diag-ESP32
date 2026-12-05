@@ -30,7 +30,7 @@ hd-diag-gui = "hd_diag.gui:main"
 include = ["hd_diag*"]
 
 [tool.setuptools.package-data]
-"hd_diag.data" = ["*.json"]
+"hd_diag.data" = ["*.json", "*.bin"]
 "hd_diag.gui" = ["assets/*.svg"]
 
 [tool.pytest.ini_options]

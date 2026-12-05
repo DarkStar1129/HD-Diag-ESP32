@@ -15,6 +15,8 @@ Reads:  src/core/config.h              -> modules.json  (module CAN IDs, UDS ser
         src/diagnostics/vin_data.h     -> vin.json      (VIN pattern table for the VIN decoder)
         src/core/config.h (5-5D) + web_src/js/04-live-inputs.js -> live_data.json (DID 0x0200 layouts, labels, units)
         src/modules/*/*_outputs_data.h + *_outputs.cpp -> outputs.json (output tests, test sets, time limits)
+        src/modules/ecm/ecm_algo_data*.h -> ecm_seedkey_t1.bin / ecm_seedkey_t2.bin (ECM seed->key tables,
+                                            big-endian 16-bit words in firmware order)
 """
 from __future__ import annotations
 
@@ -406,6 +408,15 @@ def _compact(value, indent: int = 0) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(", ", ": "))
 
 
+def parse_seedkey_table(text: str, name: str) -> bytes:
+    """`const uint16_t NAME[] PROGMEM = {0x...};` -> big-endian words, checked against NAME_LEN."""
+    words = [int(w, 16) for w in re.findall(r"0x([0-9A-Fa-f]{4})", _c_block(_strip_comments(text), name))]
+    expected = _c_int_define(text, name + "_LEN")
+    if len(words) != expected:
+        raise ValueError(f"{name}: {len(words)} words, header says {expected}")
+    return b"".join(w.to_bytes(2, "big") for w in words)
+
+
 def render(data: dict) -> str:
     if data.get("_compact"):
         return _compact({k: v for k, v in data.items() if k != "_compact"}) + "\n"
@@ -430,17 +441,22 @@ def main() -> int:
         "live_data.json": {"_compact": True, **parse_live_data(CONFIG_H.read_text(encoding="utf-8"),
                                                                 LIVE_JS.read_text(encoding="utf-8"))},
     }
+    algo = REPO / "src" / "modules" / "ecm"
+    outputs["ecm_seedkey_t1.bin"] = parse_seedkey_table(
+        (algo / "ecm_algo_data_t1.h").read_text(encoding="utf-8"), "ECM_SEEDKEY_TABLE1")
+    outputs["ecm_seedkey_t2.bin"] = parse_seedkey_table(
+        (algo / "ecm_algo_data.h").read_text(encoding="utf-8"), "ECM_SEEDKEY_TABLE")
     stale = []
     for filename, data in outputs.items():
         path = OUT_DIR / filename
-        content = render(data)
-        current = path.read_text(encoding="utf-8") if path.exists() else None
+        content = data if isinstance(data, bytes) else render(data).encode("utf-8")
+        current = path.read_bytes() if path.exists() else None
         if current == content:
             continue
         if args.check:
             stale.append(filename)
         else:
-            path.write_text(content, encoding="utf-8")
+            path.write_bytes(content)
             print(f"gen_tables: wrote {path.relative_to(REPO)}")
     if stale:
         print("gen_tables: out of date (run python/tools/gen_tables.py): " + ", ".join(stale), file=sys.stderr)
