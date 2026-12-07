@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of HD-Diag-ESP32 (based on ESP32-HD by Henzulea Daniel) - see LICENSE.
 """The GUI's pages. Working: Connection, Modules, ECU Info, Trouble Codes, Live Data (live_page.py), Output Tests
-(outputs_page.py), Settings. Placeholders (clearly marked): Special Functions, Security & Key Fobs."""
+(outputs_page.py), Special Functions (special_page.py), Settings. Placeholder (clearly marked): Security & Key Fobs."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -441,15 +441,6 @@ class PlaceholderPage(Page):
 
     def build_preview(self) -> None:
         """Greyed-out preview of the planned layout."""
-
-
-class SpecialFunctionsPage(PlaceholderPage):
-    title = "Special Functions"
-    subtitle = "Service routines per module."
-    badge = "PLACEHOLDER"
-    phase = "Phases 4 and 5"
-    blurb = ("Idle relearn, TPS reset, speedometer calibration, TPMS sensor IDs, configuration options, and the "
-             "guided ABS brake bleed with live brake-pressure feedback - as in the ESP32 tool.")
 
 
 class SecurityPage(PlaceholderPage):

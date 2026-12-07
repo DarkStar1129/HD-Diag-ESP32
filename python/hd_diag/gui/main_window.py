@@ -16,6 +16,7 @@ from ..connection import Connection, open_connection
 from . import pages, theme
 from .live_page import LiveDataPage
 from .outputs_page import OutputsPage
+from .special_page import SpecialFunctionsPage
 from .widgets import run_in_background
 
 
@@ -27,7 +28,7 @@ class MainWindow(QMainWindow):
         ("Trouble Codes", pages.DtcPage),
         ("Live Data", LiveDataPage),
         ("Output Tests", OutputsPage),
-        ("Special Functions", pages.SpecialFunctionsPage),
+        ("Special Functions", SpecialFunctionsPage),
         ("Security & Key Fobs", pages.SecurityPage),
         ("Settings", pages.SettingsPage),
     ]
@@ -63,7 +64,7 @@ class MainWindow(QMainWindow):
             self.page_widgets[name] = page
             self.stack.addWidget(page)
             item = QListWidgetItem(name)
-            if name in ("Special Functions", "Security & Key Fobs"):
+            if name == "Security & Key Fobs":
                 item.setToolTip("Placeholder - coming in a later phase")
                 item.setText(f"{name}  ·  soon")
             self.nav.addItem(item)
@@ -227,6 +228,7 @@ class MainWindow(QMainWindow):
         live.stop()
         live.wait_idle()
         self.page_widgets["Output Tests"].close_session("disconnect", wait=True)
+        self.page_widgets["Special Functions"].close_procedure("disconnect")
         try:
             self.conn.close()
         finally:

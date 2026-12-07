@@ -61,13 +61,14 @@ QPushButton[kind="primary"] {{ background: {ORANGE}; border: 1px solid {ORANGE};
 QPushButton[kind="primary"]:hover {{ background: {ORANGE_HOVER}; }}
 QPushButton[kind="primary"]:pressed {{ background: {ORANGE_PRESSED}; }}
 QPushButton[kind="primary"]:disabled {{ background: #4A2A16; border-color: #4A2A16; color: #8A6A55; }}
+QPushButton:checked {{ background: #3A2410; border-color: {ORANGE}; color: {ORANGE}; font-weight: 700; }}
 QPushButton[kind="danger"] {{ border-color: #6E2A25; color: {BAD}; }}
 QPushButton[kind="danger"]:hover {{ border-color: {BAD}; }}
 
 /* Inputs */
-QComboBox, QLineEdit {{ background: {SURFACE_2}; border: 1px solid {BORDER}; border-radius: 8px; padding: 6px 10px;
+QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox {{ background: {SURFACE_2}; border: 1px solid {BORDER}; border-radius: 8px; padding: 6px 10px;
                         selection-background-color: {ORANGE}; selection-color: #111; }}
-QComboBox:focus, QLineEdit:focus {{ border-color: {ORANGE}; }}
+QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: {ORANGE}; }}
 QComboBox QAbstractItemView {{ background: {SURFACE_2}; border: 1px solid {BORDER}; selection-background-color: {ORANGE};
                                selection-color: #111; outline: none; }}
 QCheckBox {{ spacing: 8px; }}
@@ -92,5 +93,7 @@ QScrollBar::handle:vertical:hover {{ background: {ORANGE}; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
 QStatusBar {{ background: {SURFACE}; color: {MUTED}; border-top: 1px solid {BORDER}; }}
 QToolTip {{ background: {SURFACE_2}; color: {TEXT}; border: 1px solid {ORANGE}; padding: 4px; }}
-QMessageBox {{ background: {SURFACE}; }}
+QMessageBox, QDialog {{ background: {SURFACE}; }}
+QProgressBar {{ background: {SURFACE_2}; border: none; border-radius: 5px; max-height: 10px; }}
+QProgressBar::chunk {{ background: {ORANGE}; border-radius: 5px; }}
 """

@@ -122,8 +122,7 @@ def test_offline_lookup_and_placeholders(win):
     dtc.lookup_input.setText("p0608")
     dtc.lookup()
     assert "VSS Control Module Fail" in dtc.lookup_result.text()
-    for name in ("Special Functions", "Security & Key Fobs"):
-        assert win.page_widgets[name].badge == "PLACEHOLDER"
+    assert win.page_widgets["Security & Key Fobs"].badge == "PLACEHOLDER"
     security_labels = win.page_widgets["Security & Key Fobs"].findChildren(QLabel)
     assert any("legally own" in lab.text() for lab in security_labels)   # the Phase 5 disclaimer is shown
 
@@ -239,3 +238,64 @@ def test_output_tests_page(win, monkeypatch):
     assert asked and "stationary" in asked[0]
     win.disconnect()                                                        # disconnect returns control first
     assert page.session is None and win.streaming is None
+
+
+def test_special_functions_page(win, monkeypatch):
+    from hd_diag.gui import special_page
+    from hd_diag.sim import presets
+    from hd_diag.sim.presets import SIM_SPEEDO_CAL
+    monkeypatch.setattr(special_page, "LIVE_MS", 20)
+    monkeypatch.setattr(presets, "ABS_PUMP_PULSES", ((0.0, 0.3), (0.5, 0.8), (1.0, 1.3)))
+    page = win.page_widgets["Special Functions"]
+    assert not page.ecm_btn.isEnabled()
+    win.connect_adapter("sim")
+    settle(win)
+    win.show_page("Special Functions")
+    page.ecm_btn.click()
+    wait_for(win, lambda: page.speedo_value.text() == f"Current value: {SIM_SPEEDO_CAL}" and not win.busy)
+    assert "41000706" in page.ecm_status.text() and page.speedo_write_btn.isEnabled()
+    page.speedo_shown.setValue(108)
+    page.speedo_gps.setValue(100)
+    assert page.speedo_new.value() == round(SIM_SPEEDO_CAL * 100 / 108)
+    page.speedo_write_btn.click()
+    wait_for(win, lambda: "ECU reports" in page.ecm_status.text() and not win.busy)
+    ecm = win.conn.sim_modules["ECM"]
+    assert ecm.dids[0x0100] == page.speedo_new.value().to_bytes(2, "big") and ecm.session == 0x01
+    page.reset_buttons["tps"].click()
+    wait_for(win, lambda: "TPS reset sent" in page.ecm_status.text() and not win.busy)
+
+    win.conn.ride.mode = "engine_off"
+    abs_ = win.conn.sim_modules["ABS"]
+    page.proc_buttons["abs_bleed_front"].click()
+    dialog = page.dialog
+    assert dialog is not None and win.streaming and dialog.sim_row.isVisibleTo(dialog)
+    wait_for(win, lambda: dialog.prompt is not None and dialog.prompt.gate == "press")
+    assert list(dialog.button_widgets) == ["cancel"]                    # press steps advance by themselves
+    dialog.hold_btn.setChecked(True)
+    wait_for(win, lambda: dialog.prompt is not None and dialog.prompt.gate == "release", timeout=20)
+    dialog.hold_btn.setChecked(False)
+    wait_for(win, lambda: dialog.prompt is not None and dialog.prompt.question and "collapse" in dialog.prompt.text, timeout=20)
+    dialog.button_widgets["yes"].click()
+    wait_for(win, lambda: dialog.prompt is not None and dialog.prompt.text.startswith("Next"))
+    dialog.button_widgets["continue"].click()
+    wait_for(win, lambda: dialog.prompt is not None and dialog.prompt.gate == "pumpwait")
+    assert not dialog.button_widgets["continue"].isEnabled()
+    dialog.pump_btn.setChecked(True)
+    wait_for(win, lambda: dialog.button_widgets["continue"].isEnabled())
+    assert "Pumping OK" in dialog.telem.text() and "3 of 3" in dialog.telem.text()
+    dialog.pump_btn.setChecked(False)
+    dialog.button_widgets["continue"].click()
+    wait_for(win, lambda: dialog.prompt is not None and dialog.prompt.question and "pulsations" in dialog.prompt.text)
+    dialog.reject()                                                     # closing the dialog stops it
+    wait_for(win, lambda: page.dialog is None and win.streaming is None)
+    assert abs_.session == 0x01 and not abs_.energized
+    assert "stopped (dialog closed)" in win.log_view.toPlainText()
+
+    page.proc_buttons["abs_complete"].click()
+    dialog = page.dialog
+    wait_for(win, lambda: dialog.prompt is not None and "continue" in dialog.button_widgets)
+    dialog.button_widgets["continue"].click()
+    wait_for(win, lambda: dialog.prompt is not None and dialog.prompt.kind == "done")
+    assert abs_.dids[0x0151] == b"\x00"
+    dialog.button_widgets["ok"].click()
+    wait_for(win, lambda: page.dialog is None and win.streaming is None)
