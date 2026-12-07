@@ -22,7 +22,8 @@ from .ride import RideModel, encode_abs, encode_bcm, encode_ecm, encode_gen
 SIM_VIN = b"1HD1KEL10FB600000"
 SIM_ECM_CALIBRATION = b"41000706"        # ECM rule "41000706" -> item set 1
 SIM_ECM_PART_NUMBER = b"SIM-ECM-PN-01"
-SIM_ABS_CALIBRATION = b"41100060"        # ABS rule "41100060" -> item set 0
+SIM_ABS_CALIBRATION = b"41100106"        # ABS rules "41100106": item set 0, live layout C (brake pressures),
+                                         # output test set 9
 SIM_BCM_PART_NUMBER = b"41000674"        # BCM rule "41000674" -> item set 1
 SIM_SPEEDO_CALIBRATION = b"70901105"     # SPEEDO rule "70901105" -> item set 1 (odometer items)
 SIM_ODOMETER_M = 12_345_678              # 12,345.678 km
@@ -99,9 +100,31 @@ def SimEcm(ride: RideModel | None = None) -> SimModule:  # noqa: N802 - reads li
     return ecm
 
 
+# Guided ABS bleed: the pump run (2F FB 02 ..) needs security access (the procedure unlocks first) and runs three
+# pulses by itself; DID 0x0151 is the "installation complete" flag the ABS complete-installation step clears.
+ABS_PUMP_PULSES = ((0.0, 4.0), (7.0, 11.0), (14.0, 18.0))     # seconds after the pump-run request: on .. off
+ABS_PUMP_DID = 0xFB02
+
+
+def _abs_needs_security(request: bytes) -> bool:
+    return request[:3] == b"\x2F\xFB\x02" and len(request) > 3 and request[3] != 0x00
+
+
+def _abs_pump(abs_: SimModule):
+    def running() -> bool:
+        since = abs_.io_since.get(ABS_PUMP_DID)
+        if since is None or ABS_PUMP_DID not in abs_.io_active:
+            return False
+        t = abs_.clock() - since
+        return any(on <= t < off for on, off in ABS_PUMP_PULSES)
+    return running
+
+
 def SimAbs(ride: RideModel | None = None) -> SimModule:  # noqa: N802
-    """Anti-lock Braking System (0x7E1). One confirmed wheel-speed code."""
-    return SimModule(
+    """Anti-lock Braking System (0x7E1). One confirmed wheel-speed code. Brake pressures follow the ride model's
+    lever / pedal; the pump runs its three pulses after the (secured) pump-run request."""
+    ride = ride or RideModel()
+    abs_ = SimModule(
         module=module("ABS"),
         dids={
             0xF1EF: SIM_VIN,
@@ -111,10 +134,16 @@ def SimAbs(ride: RideModel | None = None) -> SimModule:  # noqa: N802
             0xF1EE: b"SIM-ABS-HOMOL",
             0xF1EB: b"SIM-ABS-APP-01",
             0xF1EC: b"SIM-ABS-ASSY-01",
+            0x0151: b"\x01",                                             # ABS installation not complete
         },
         dynamic_dids=_live(ride, "ABS", SIM_ABS_CALIBRATION, encode_abs),
         dtcs=[StoredDtc(0x50, 0x21, 0x00, 0x08)],     # C1021-00 confirmed
+        key_for_seed=security.abs_key,
+        needs_security=_abs_needs_security,
+        writable_dids={0x0151},
     )
+    ride.abs_pump = _abs_pump(abs_)
+    return abs_
 
 
 def SimBcm(ride: RideModel | None = None) -> SimModule:  # noqa: N802

@@ -44,6 +44,7 @@ class SimModule:
     `needs_security(request)`: True if the request is refused with NRC 0x33 until security access is granted.
     `writable_dids`: DIDs that 0x2E may change (each write needs security access if `needs_security` says so).
     `io_active` maps an output DID to the last 0x2F request that took control of it (control parameter != 0);
+    `io_since` maps an output DID to the module-clock time it was taken under control.
     `routines_active` maps a routine ID to the start request that switched it on.
     """
     module: Module
@@ -58,6 +59,7 @@ class SimModule:
     needs_security: Callable[[bytes], bool] = lambda request: False
     writable_dids: set[int] = field(default_factory=set)
     io_active: dict[int, bytes] = field(default_factory=dict)
+    io_since: dict[int, float] = field(default_factory=dict)
     routines_active: dict[int, bytes] = field(default_factory=dict)
     unlocked: bool = False
     s3_timeout: float = 5.0
@@ -84,6 +86,7 @@ class SimModule:
         self.unlocked = False
         self._pending_seed = None
         self.io_active.clear()
+        self.io_since.clear()
         self.routines_active.clear()
 
     def handle(self, request: bytes) -> list[bytes]:
@@ -186,8 +189,10 @@ class SimModule:
         did = (req[1] << 8) | req[2]
         if req[3] == 0x00:                                  # returnControlToECU
             self.io_active.pop(did, None)
+            self.io_since.pop(did, None)
         else:
             self.io_active[did] = bytes(req)
+            self.io_since[did] = self.clock()
         return [bytes([0x6F]) + bytes(req[1:])]
 
     def _routine(self, req: bytes) -> list[bytes]:

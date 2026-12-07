@@ -31,7 +31,7 @@ def session(client, module, clock):
 
 def test_test_sets_follow_the_firmware(bike_client, clock):
     assert session(bike_client, "ECM", clock).profile.name == "64B6A0"           # F193 calibration 41000706
-    assert session(bike_client, "ABS", clock).profile.index == 5
+    assert session(bike_client, "ABS", clock).profile.index == 9
     assert session(bike_client, "SPEEDO", clock).profile.name == "Standard (CAN)"
     bcm = session(bike_client, "BCM", clock)
     assert bcm.profile is None and "choose a test set manually" in bcm.message  # 41000674: not in the BCM rules
@@ -137,7 +137,7 @@ def test_abs_wheel_speed_interlock(bike_client, bike, ride, clock, monkeypatch):
         with pytest.raises(OutputRefused, match=r"vehicle is moving \(4.0 km/h\)"):
             s.start("pump_motor_voltage")
     assert s.read_speed() == 0.0
-    s.start("front_apply_solenoid_646620")
+    s.start("front_apply_solenoid_right")
     assert 0xFB06 in abs_.io_active
     ride.mode = "ride"                                                      # the wheels start turning
     ride.clock = lambda: ride.start + 30

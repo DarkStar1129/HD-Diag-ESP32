@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of HD-Diag-ESP32 (based on ESP32-HD by Henzulea Daniel) - see LICENSE.
 """ECM special functions against the simulated bike: speedometer calibration, TPS reset, AFV reset."""
+import json
+
 import pytest
 
 from hd_diag import special
@@ -94,3 +96,16 @@ def test_refusal_closes_the_session(bike_client, bike):
     with pytest.raises(SpecialRefused, match="request out of range"):
         s.write_speedo_cal(1900)
     assert ecm.session == 0x01 and not s.session_active
+
+
+def test_cli(capsys):
+    from hd_diag.cli import main
+    assert main(["--json", "special", "speedo-cal", "--speedometer", "110", "--gps", "100"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out == {"value": SIM_SPEEDO_CAL, "suggested": round(SIM_SPEEDO_CAL * 100 / 110)}
+    assert main(["special", "speedo-cal", "--write", "1900"]) == 0
+    assert "Speedometer calibration set to 1900 (ECU reports 1900)" in capsys.readouterr().out
+    assert main(["special", "speedo-cal", "--write", "99"]) == 2
+    assert "out of range" in capsys.readouterr().err
+    assert main(["special", "tps-reset"]) == 0
+    assert "TPS reset sent" in capsys.readouterr().out

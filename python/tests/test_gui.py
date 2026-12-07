@@ -157,7 +157,7 @@ def test_live_data_streams_charts_and_records(win, tmp_path):
     assert {r[0] for r in rows} == {"ECM", "ABS", "BCM"}
     assert ["ECM", "Gear Position", "Neutral", ""] in rows          # the simulated ride starts at idle
     assert all(len(strip.points) >= 2 for strip in live.strips.values())
-    assert "TC_ETC" in live.status.text() and "layout B" in live.status.text()
+    assert "TC_ETC" in live.status.text() and "ABS layout C" in live.status.text()
 
     # other bike operations wait while live data runs
     assert not win.page_widgets["Modules"].scan_btn.isEnabled()
