@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of HD-Diag-ESP32 (based on ESP32-HD by Henzulea Daniel) - see LICENSE.
-"""Seed -> key must match the firmware exactly: every seed of both ECM tables, the table choice for thousands of
+"""Seed -> key must match the firmware exactly: every seed of both ECM tables, the speedometer and the ABS, the table choice for thousands of
 identification replies, and every speedometer seed. Compiles ecm_algo.cpp / spdo_algo.cpp unchanged (with stub
 Arduino headers). Skipped if no C++ compiler is installed; CI always has one."""
 from __future__ import annotations
@@ -22,6 +22,7 @@ HARNESS = r'''
 #include <string.h>
 #include "ecm_algo.h"
 #include "spdo_algo.h"
+#include "abs_algo.h"
 static int unhex(const char* s, uint8_t* out) { int n = 0; while (s[0] && s[1]) { unsigned v; sscanf(s, "%2x", &v); out[n++] = v; s += 2; } return n; }
 int main(int argc, char** argv) {
     if (argc > 1 && !strcmp(argv[1], "keys")) {          // every seed: t2 flag 0, t2 flag FF, t1 flag 0x4A, spdo
@@ -30,7 +31,8 @@ int main(int argc, char** argv) {
             ecmComputeSecurityKeyTable(2, 0x00, seed, 2, k, &kl); printf("%02X%02X ", k[0], k[1]);
             ecmComputeSecurityKeyTable(2, 0xFF, seed, 2, k, &kl); printf("%02X%02X ", k[0], k[1]);
             ecmComputeSecurityKeyTable(1, 0x4A, seed, 2, k, &kl); printf("%02X%02X ", k[0], k[1]);
-            spdoComputeSecurityKey(seed, 2, k, &kl); printf("%02X%02X\n", k[0], k[1]);
+            spdoComputeSecurityKey(seed, 2, k, &kl); printf("%02X%02X ", k[0], k[1]);
+            absComputeSecurityKey(seed, 2, k, &kl); printf("%02X%02X\n", k[0], k[1]);
         }
         return 0;
     }
@@ -55,9 +57,10 @@ def firmware(tmp_path_factory):
     (tmp / "pgmspace.h").write_text("#pragma once\n#define PROGMEM\n#define pgm_read_word(p) (*(p))\n")
     (tmp / "main.cpp").write_text(HARNESS)
     exe = tmp / "algo"
-    ecm, spdo = REPO / "src" / "modules" / "ecm", REPO / "src" / "modules" / "spdo"
-    subprocess.run([CXX, "-std=c++17", "-O1", "-w", f"-I{tmp}", f"-I{ecm}", f"-I{spdo}", "-o", str(exe),
-                    str(tmp / "main.cpp"), str(ecm / "ecm_algo.cpp"), str(spdo / "spdo_algo.cpp")],
+    ecm, spdo, abs_ = (REPO / "src" / "modules" / m for m in ("ecm", "spdo", "abs"))
+    subprocess.run([CXX, "-std=c++17", "-O1", "-w", f"-I{tmp}", f"-I{ecm}", f"-I{spdo}", f"-I{abs_}", "-o", str(exe),
+                    str(tmp / "main.cpp"), str(ecm / "ecm_algo.cpp"), str(spdo / "spdo_algo.cpp"),
+                    str(abs_ / "abs_algo.cpp")],
                    check=True, capture_output=True, text=True)
     return exe
 
@@ -68,7 +71,8 @@ def test_every_seed_matches_firmware(firmware):
     for s, line in enumerate(lines):
         seed = s.to_bytes(2, "big")
         got = " ".join(k.hex().upper() for k in (security.ecm_key(seed, 0x00, 2), security.ecm_key(seed, 0xFF, 2),
-                                                 security.ecm_key(seed, 0x4A, 1), security.spdo_key(seed)))
+                                                 security.ecm_key(seed, 0x4A, 1), security.spdo_key(seed),
+                                                 security.abs_key(seed)))
         assert got == line, f"seed {seed.hex()}"
 
 
@@ -102,6 +106,7 @@ def test_table_choice_matches_firmware(firmware):
 
 def test_known_pairs():
     assert security.spdo_key(bytes.fromhex("7355")) == bytes.fromhex("3F42")   # the pair quoted in spdo_algo.h
+    assert security.abs_key(bytes.fromhex("9AED")) == bytes.fromhex("8E10")    # the pair quoted in abs_algo.h
     assert security.ecm_key(b"\x00") is None and security.spdo_key(b"") is None
     assert security.ecm_flag(bytes.fromhex("62F1F40145")) == 0x45 and security.ecm_flag(None) == 0
     assert security.ecm_select_table(_reply(0xF1EA, b"41000326A"), None, None) == 1

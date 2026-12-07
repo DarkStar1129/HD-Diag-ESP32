@@ -15,6 +15,8 @@ Reads:  src/core/config.h              -> modules.json  (module CAN IDs, UDS ser
         src/diagnostics/vin_data.h     -> vin.json      (VIN pattern table for the VIN decoder)
         src/core/config.h (5-5D) + web_src/js/04-live-inputs.js -> live_data.json (DID 0x0200 layouts, labels, units)
         src/modules/*/*_outputs_data.h + *_outputs.cpp -> outputs.json (output tests, test sets, time limits)
+        src/core/proc_tables.h       -> procedures.json (guided procedures: ABS bleed, ABS complete installation...)
+        src/modules/ecm/ecm_special_data.h -> special.json (ECM special functions per calibration)
         src/modules/ecm/ecm_algo_data*.h -> ecm_seedkey_t1.bin / ecm_seedkey_t2.bin (ECM seed->key tables,
                                             big-endian 16-bit words in firmware order)
 """
@@ -397,6 +399,58 @@ def parse_outputs(src_dir: Path) -> dict:
             "modules": modules}
 
 
+# ---- guided procedures and ECM special functions ---------------------------------------------------------------
+def parse_procedures(src_dir: Path) -> dict:
+    """proc_tables.h -> every procedure's steps (kind, target, tag, text, note) and its flags."""
+    runner_h = _strip_comments((src_dir / "core" / "proc_runner.h").read_text(encoding="utf-8"))
+    tables = _strip_comments((src_dir / "core" / "proc_tables.h").read_text(encoding="utf-8"))
+    tables = re.sub(r'"\s+"', "", tables)                     # join adjacent string literals
+    config = (src_dir / "core" / "config.h").read_text(encoding="utf-8")
+    kind_names = [n.strip().split("=")[0].strip() for n in _c_block(runner_h, "ProcKind").split(",") if n.strip()]
+    tag_names = [n.strip().split("=")[0].strip() for n in _c_block(runner_h, "ProcTag").split(",") if n.strip()]
+    enums = {n: i for i, n in enumerate(kind_names)} | {n: i for i, n in enumerate(tag_names)}
+    enums |= {"PF_NONE": 0, "PF_WHEEL_INTERLOCK": 1}
+    enums |= {m.group(1): int(m.group(2), 16) for m in re.finditer(r"#define\s+(HD_ECU_\w+)\s+0x([0-9A-Fa-f]+)", config)}
+    procedures = []
+    for row in _c_tree(_c_block(tables, "PROC_DEFS")):
+        pid, name, desc, live, flags, steps_sym = row[:6]
+        steps = []
+        for srow in _c_tree(_c_block(tables, steps_sym)):
+            kind, target, tag, text, note = srow
+            steps.append([kind_names[enums[kind]][2:].lower(), _c_value(target, enums),
+                          tag_names[enums[tag]][3:].lower(), _c_string(text[1:-1]), _c_string(note[1:-1])])
+        procedures.append({"id": _c_string(pid[1:-1]), "name": _c_string(name[1:-1]), "desc": _c_string(desc[1:-1]),
+                           "live_module": _c_value(live, enums), "wheel_interlock": _c_value(flags, enums) == 1,
+                           "steps": steps})
+    return {"_source": "src/core/proc_tables.h (steps) + proc_runner.h (step kinds)",
+            "_format": {"steps": "[kind, target CAN id (0 = operator prompt), tag, text (prompt or UDS hex, {V} = "
+                                 "operator input), note (log text; 'press' / 'release' / 'pumpwait' gates a prompt)]"},
+            "procedures": procedures}
+
+
+def parse_ecm_special(src_dir: Path) -> dict:
+    """ecm_special_data.h -> ECM special-function kinds, test sets and calibration rules."""
+    header = _strip_comments((src_dir / "modules" / "ecm" / "ecm_special_data.h").read_text(encoding="utf-8"))
+    type_names = {int(v): n[5:].lower() for n, v in re.findall(r"(ECMS_\w+)\s*=\s*(\d+)", header)}
+    fields = _c_struct_fields(header, "EcmSpcKind")
+    kinds = []
+    for row in _c_tree(_c_block(header, "ECM_SPC_KINDS")):
+        raw = dict(zip(fields, (_c_scalar(t, {}) for t in row)))
+        raw["type"] = type_names[raw["type"]]
+        kinds.append(raw)
+    profiles = []
+    for row in _c_tree(_c_block(header, "ECM_SPC_PROFILES")):
+        indexes = [int(i) for i in row[2]][:int(row[1])]
+        profiles.append({"name": _c_string(row[0][1:-1]), "kinds": [kinds[i]["key"] for i in indexes]})
+    rules = [[_c_string(r[0][1:-1]), int(r[1])] for r in _c_tree(_c_block(header, "ECM_SPC_CAL_RULES"))]
+    return {"_source": "src/modules/ecm/ecm_special_data.h",
+            "_format": {"kinds": "type: idle / cfgbit / reset / pair / speedo / unsupported; vmin..vmax = allowed "
+                                 "value range; cmd = request for 'reset'; delay_ms = how long it runs",
+                        "rules": "[calibration prefix, profile index] - longest prefix wins"},
+            "ecm": {"kinds": kinds, "profiles": profiles, "rules": rules,
+                    "default_profile": _c_int_define(header, "ECM_SPC_DEFAULT_PROFILE")}}
+
+
 def _compact(value, indent: int = 0) -> str:
     """JSON with lists of plain values kept on one line (readable tables, small diffs)."""
     pad = " " * (indent + 1)
@@ -438,6 +492,8 @@ def main() -> int:
         "ecu_info.json": parse_ecu_info(ECU_INFO_H.read_text(encoding="utf-8")),
         "vin.json": parse_vin_data(VIN_DATA_H.read_text(encoding="utf-8")),
         "outputs.json": {"_compact": True, **parse_outputs(REPO / "src")},
+        "procedures.json": {"_compact": True, **parse_procedures(REPO / "src")},
+        "special.json": {"_compact": True, **parse_ecm_special(REPO / "src")},
         "live_data.json": {"_compact": True, **parse_live_data(CONFIG_H.read_text(encoding="utf-8"),
                                                                 LIVE_JS.read_text(encoding="utf-8"))},
     }

@@ -32,7 +32,8 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from . import live, outputs, security, tables
+from . import live, outputs, tables
+from .ecu_session import EcuSession, Refused, nrc_text
 from .outputs import OutputKind, Profile
 from .text import clean_ascii
 from .uds import NegativeResponse, UdsError
@@ -40,17 +41,7 @@ from .uds import NegativeResponse, UdsError
 HEARTBEAT_TIMEOUT = 4.0        # web_server.cpp OPERATOR_HEARTBEAT_TIMEOUT_MS
 POLL_INTERVAL = 1.5            # engine / wheel-speed re-check while tests run (ECMO_POLL_MS)
 
-_NRC_TEXT = {0x12: "sub-function not supported", 0x13: "incorrect message length", 0x22: "conditions not correct",
-             0x24: "request sequence error", 0x31: "request out of range", 0x33: "security access denied",
-             0x35: "invalid key", 0x7E: "not supported in active session",
-             0x7F: "service not supported in active session"}
-
-
-def nrc_text(nrc: int) -> str:
-    return _NRC_TEXT.get(nrc, "rejected")
-
-
-class OutputRefused(Exception):
+class OutputRefused(Refused):
     """A test did not start (or a request failed): an interlock said no, or the module refused."""
 
 
@@ -66,29 +57,24 @@ class Running:
     step: int = 0                # adjust tests: index into kind.steps
 
 
-class OutputSession:
+class OutputSession(EcuSession):
+    refused = OutputRefused
+
     def __init__(self, client, module: str, *, clock: Callable[[], float] = time.monotonic,
                  heartbeat_timeout: float = HEARTBEAT_TIMEOUT, poll_interval: float = POLL_INTERVAL):
-        self.client = client
-        self.name = module
-        self.module = tables.module(module)
+        super().__init__(client, module, clock)
         self.ecm = tables.module("ECM")
         self.abs = tables.module("ABS")
         self.limits = outputs.limits(module)
-        self.clock = clock
         self.heartbeat_timeout = heartbeat_timeout
         self.poll_interval = poll_interval
         self.ident: str | None = None
         self.profile: Profile | None = None
         self.manual_profile = False
         self.running: dict[str, Running] = {}
-        self.session_active = False
-        self.unlocked = False
         self.rpm: float | None = None
         self.battery: float | None = None
-        self.message = ""
         self._layouts: dict[str, live.Layout] = {}
-        self._last_tx = clock()
         self._last_poll = clock()
         self._last_heartbeat = clock()
         self._lock = threading.RLock()
@@ -193,9 +179,9 @@ class OutputSession:
         with self._lock:
             had = bool(self.running)
             self._release_all()
-            if self.session_active or had:
-                self._send(b"\x10\x01")
-            self.session_active = self.unlocked = False
+            if had:
+                self.session_active = True               # make sure 10 01 goes out
+            self._end_session()
             return self._say(f"Outputs closed ({reason}) - control returned to {self.name}")
 
     def __enter__(self):
@@ -226,12 +212,7 @@ class OutputSession:
                 if limit and elapsed >= limit:
                     self._release(kind)
                     events.append(self._say(f"{kind.name} switched off automatically after {limit:.0f} s"))
-            if self.session_active and now - self._last_tx >= self.limits["keepalive_s"]:
-                self._last_tx = now
-                try:
-                    self.client.tester_present(self.module)
-                except UdsError:
-                    pass
+            self._keep_alive(self.limits["keepalive_s"])
             if now - self._last_poll >= self.poll_interval:
                 self._last_poll = now
                 events += self._running_checks()
@@ -310,36 +291,6 @@ class OutputSession:
         return max(speeds) if speeds else None
 
     # ---- requests ---------------------------------------------------------------------------------------------
-    def _say(self, text: str) -> str:
-        self.message = text
-        return text
-
-    def _refuse(self, text: str) -> OutputRefused:
-        return OutputRefused(self._say(text))
-
-    def _send(self, request: bytes) -> bytes | None:
-        """Send and ignore failures (release sequences, session exit)."""
-        try:
-            reply = self.client.request(self.module, request)
-            self._last_tx = self.clock()
-            return reply
-        except UdsError:
-            return None
-
-    def _ensure_session(self) -> None:
-        if self.session_active:
-            return
-        try:
-            self.client.session(self.module, 0x03)
-        except NegativeResponse as exc:
-            raise self._refuse(f"Extended session refused: {nrc_text(exc.nrc)} (NRC 0x{exc.nrc:02X})") from None
-        except UdsError:
-            raise self._refuse(f"No response from {self.name} (0x{self.module.request_id:03X}) to extended "
-                               f"session request") from None
-        self.session_active = True
-        self.unlocked = False
-        self._last_tx = self.clock()
-
     def _execute(self, kind: OutputKind, hex_request: str) -> None:
         request = bytes.fromhex(hex_request)
         try:
@@ -352,52 +303,6 @@ class OutputSession:
             return self._execute(kind, hex_request)
         except UdsError:
             raise self._refuse(f"{kind.name}: no response from {self.name}") from None
-        self._last_tx = self.clock()
-
-    def unlock(self) -> None:
-        """Security access (27 01 / 27 02) with the module's seed -> key algorithm (ECM or speedometer)."""
-        if self.unlocked:
-            return
-        if self.name not in ("ECM", "SPEEDO"):
-            raise self._refuse(f"{self.name} asked for security access - no key algorithm is known for it")
-        ids = {}
-        if self.name == "ECM":                    # the ECM's identification picks the key table and flag
-            for did in (0xF1EA, 0xF1F4, 0xF1EC):
-                try:
-                    ids[did] = bytes((0x62, did >> 8, did & 0xFF)) + self.client.read_did(self.module, did)
-                except UdsError:
-                    ids[did] = None
-        reply = None
-        for attempt in range(3):                  # retried on no answer only; a refusal is final (e.g. NRC 0x37)
-            if attempt:
-                time.sleep(0.08)
-            try:
-                reply = self.client.request(self.module, b"\x27\x01")
-                break
-            except NegativeResponse:
-                break
-            except UdsError:
-                continue
-        if reply is None or len(reply) < 4:
-            raise self._refuse("Security access: seed request failed")
-        seed = reply[2:]
-        if not any(seed):
-            self.unlocked = True                  # zero seed: already unlocked
-            return
-        if self.name == "ECM":
-            table = security.ecm_select_table(ids[0xF1EA], ids[0xF1F4], ids[0xF1EC])
-            key = security.ecm_key(seed, security.ecm_flag(ids[0xF1F4]), table)
-        else:
-            key = security.spdo_key(seed)
-        if key is None:
-            raise self._refuse(f"Security access: could not compute a key for seed {seed.hex(' ').upper()}")
-        try:
-            self.client.request(self.module, b"\x27\x02" + key)
-        except NegativeResponse as exc:
-            raise self._refuse(f"Security access: key rejected (NRC 0x{exc.nrc:02X})") from None
-        except UdsError:
-            raise self._refuse("Security access: no answer to the key") from None
-        self.unlocked = True
         self._last_tx = self.clock()
 
     def _release(self, kind: OutputKind) -> None:

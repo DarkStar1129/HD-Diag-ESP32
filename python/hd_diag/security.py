@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of HD-Diag-ESP32 (based on ESP32-HD by Henzulea Daniel) - see LICENSE.
-"""UDS Security Access (0x27) seed -> key, ported from the firmware (ecm_algo.cpp, spdo_algo.cpp).
+"""UDS Security Access (0x27) seed -> key, ported from the firmware (ecm_algo.cpp, spdo_algo.cpp,
+abs_algo.cpp).
 
 ECM (0x7E0): table lookup. Two 65,552-word tables ship as ecm_seedkey_t1.bin / ecm_seedkey_t2.bin (generated from
 the firmware headers by tools/gen_tables.py). The ECM's own identification replies (22F1EA / 22F1F4 / 22F1EC)
 pick the table; the low key byte is XOR'd with (F1F4 payload byte 1 & 0x4A).
 
 SPEEDO (0x7F2): key16 = (6151 * seed16 ^ 8209) & 0xFFFF.
+ABS (0x7E1, used by the guided bleed): m = ((seed16 - 25110) << 4) + 160, key = the low two bytes of m.
 
-tests/test_security_parity.py compiles the firmware's C++ and compares every seed for both tables.
+tests/test_security_parity.py compiles the firmware's C++ and compares every seed of every algorithm.
 """
 from __future__ import annotations
 
@@ -85,3 +87,11 @@ def spdo_key(seed: bytes) -> bytes | None:
         return None
     key16 = ((6151 * (seed[0] << 8 | seed[1])) ^ 8209) & 0xFFFF
     return key16.to_bytes(2, "big")
+
+
+def abs_key(seed: bytes) -> bytes | None:
+    """Two-byte key for an ABS seed (abs_algo.cpp: 32-bit signed arithmetic, low 16 bits kept)."""
+    if len(seed) < 2:
+        return None
+    m = (((seed[0] << 8 | seed[1]) - 25110) << 4) + 160
+    return (m & 0xFFFF).to_bytes(2, "big")

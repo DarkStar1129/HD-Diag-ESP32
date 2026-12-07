@@ -31,7 +31,7 @@ SIM_SPEEDO_CAL = 1840                    # ECM speedometer calibration value (DI
 # Output tests: the simulated ECM wants security access for these requests (NRC 0x33 until unlocked), so the
 # app's unlock-and-retry path is exercised; the purge / idle-speed tests work without it, as their database entry
 # says. The speedometer wants it for the tachometer sweep only.
-_ECM_SECURE_PREFIXES = tuple(bytes.fromhex(h) for h in ("2F0505", "2F0506", "2F0501", "2F0509", "2F0507", "31", "2E"))
+_ECM_SECURE_PREFIXES = tuple(bytes.fromhex(h) for h in ("2F0505", "2F0506", "2F0501", "2F0509", "2F0507", "2F0508", "31", "2E"))
 
 
 def _ecm_needs_security(request: bytes) -> bool:

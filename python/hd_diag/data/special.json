@@ -1,0 +1,351 @@
+{
+ "_source": "src/modules/ecm/ecm_special_data.h",
+ "_format": {
+  "kinds": "type: idle / cfgbit / reset / pair / speedo / unsupported; vmin..vmax = allowed value range; cmd = request for 'reset'; delay_ms = how long it runs",
+  "rules": "[calibration prefix, profile index] - longest prefix wins"
+ },
+ "ecm": {
+  "kinds": [
+   {
+    "key": "idle_speed",
+    "name": "Idle speed",
+    "desc": "Adjust engine idle speed in the range 800 to 1200 rpm. The lowest recommended engine idle speed by producer are 950 rpm to keep the pressure of the oil.",
+    "note": "",
+    "type": "idle",
+    "pos": 0,
+    "mask": 0,
+    "vmin": 592,
+    "vmax": 2000,
+    "step": 8,
+    "cmd": "",
+    "delay_ms": 0
+   },
+   {
+    "key": "exhaust_actuator",
+    "name": "Exhaust Actuator",
+    "desc": "Enable/Disable Exhaust Actuator. The setting is possible only if everything is right mounted and functional.",
+    "note": "",
+    "type": "cfgbit",
+    "pos": 3,
+    "mask": 1,
+    "vmin": 0,
+    "vmax": 0,
+    "step": 0,
+    "cmd": "",
+    "delay_ms": 0
+   },
+   {
+    "key": "air_cleaner_intake_valve",
+    "name": "Air Cleaner Intake Valve",
+    "desc": "Enable/Disable Air Cleaner Intake Valve. The setting is possible only if everything is right mounted and functional.",
+    "note": "",
+    "type": "cfgbit",
+    "pos": 3,
+    "mask": 2,
+    "vmin": 0,
+    "vmax": 0,
+    "step": 0,
+    "cmd": "",
+    "delay_ms": 0
+   },
+   {
+    "key": "automatic_compression_release_acr",
+    "name": "Automatic compression release (ACR)",
+    "desc": "Enable/Disable automatic compression release (ACR) valves during starting. The setting is possible only if everything is right mounted and functional.",
+    "note": "",
+    "type": "cfgbit",
+    "pos": 8,
+    "mask": 3,
+    "vmin": 0,
+    "vmax": 0,
+    "step": 0,
+    "cmd": "",
+    "delay_ms": 0
+   },
+   {
+    "key": "side_stand_switch",
+    "name": "Side stand switch",
+    "desc": "Enable/Disable Side stand switch The setting is possible only if everything is right mounted and functional.",
+    "note": "",
+    "type": "cfgbit",
+    "pos": 5,
+    "mask": 1,
+    "vmin": 0,
+    "vmax": 0,
+    "step": 0,
+    "cmd": "",
+    "delay_ms": 0
+   },
+   {
+    "key": "reset_afv_0301",
+    "name": "Reset air-fuel values (AFV)",
+    "desc": "By this function will be reset Air Fuel Values.",
+    "note": "",
+    "type": "reset",
+    "pos": 0,
+    "mask": 0,
+    "vmin": 0,
+    "vmax": 0,
+    "step": 0,
+    "cmd": "2F05080301",
+    "delay_ms": 10000
+   },
+   {
+    "key": "pairing",
+    "name": "Security module pairing (password learn)",
+    "desc": "After replacement engine control module (EFI) or security module. (TSSM/HFSM/BCM) perform its pairing (Password learn procedure).",
+    "note": "",
+    "type": "pair",
+    "pos": 0,
+    "mask": 0,
+    "vmin": 0,
+    "vmax": 0,
+    "step": 0,
+    "cmd": "",
+    "delay_ms": 600
+   },
+   {
+    "key": "speedo_calibration",
+    "name": "Speedometer calibration",
+    "desc": "Type speed from Speedometer and real speed from GPS You need this function if you changed Primary ratio Secondary ratio GearBox Wheel size, etc..",
+    "note": "",
+    "type": "speedo",
+    "pos": 0,
+    "mask": 0,
+    "vmin": 500,
+    "vmax": 5000,
+    "step": 0,
+    "cmd": "",
+    "delay_ms": 0
+   },
+   {
+    "key": "exhaust_actuator_3_2",
+    "name": "Exhaust Actuator",
+    "desc": "Enable/Disable Exhaust Actuator. The setting is possible only if everything is right mounted and functional.",
+    "note": "",
+    "type": "cfgbit",
+    "pos": 3,
+    "mask": 2,
+    "vmin": 0,
+    "vmax": 0,
+    "step": 0,
+    "cmd": "",
+    "delay_ms": 0
+   },
+   {
+    "key": "automatic_compression_release_acr_4_4",
+    "name": "Automatic compression release (ACR)",
+    "desc": "Enable/Disable automatic compression release (ACR) valves during starting. The setting is possible only if everything is right mounted and functional.",
+    "note": "",
+    "type": "cfgbit",
+    "pos": 4,
+    "mask": 4,
+    "vmin": 0,
+    "vmax": 0,
+    "step": 0,
+    "cmd": "",
+    "delay_ms": 0
+   },
+   {
+    "key": "cruise_control_speedo",
+    "name": "Cruise Control",
+    "desc": "Enable/Disable Cruise Control The setting is possible only if everything is right mounted and functional.",
+    "note": "Also needs a write to the speedometer module (0x7F2) with its own security access - not supported yet",
+    "type": "unsupported",
+    "pos": 0,
+    "mask": 0,
+    "vmin": 0,
+    "vmax": 0,
+    "step": 0,
+    "cmd": "",
+    "delay_ms": 0
+   },
+   {
+    "key": "eitms_idle_temperature_management",
+    "name": "EITMS (idle temperature management)",
+    "desc": "EITMS assists in lowering engine temperature at idle RPM. Fuel is restricted to rear cylinder at high temperature operating conditions.",
+    "note": "",
+    "type": "cfgbit",
+    "pos": 5,
+    "mask": 4,
+    "vmin": 0,
+    "vmax": 0,
+    "step": 0,
+    "cmd": "",
+    "delay_ms": 0
+   },
+   {
+    "key": "chassis_fan_kit",
+    "name": "Chassis fan kit",
+    "desc": "Chassis fan kit",
+    "note": "Touring models Year 2017-Later Set New value state to Enable after the Chassis Fan kit was mounted",
+    "type": "cfgbit",
+    "pos": 4,
+    "mask": 8,
+    "vmin": 0,
+    "vmax": 0,
+    "step": 0,
+    "cmd": "",
+    "delay_ms": 0
+   },
+   {
+    "key": "oil_cooler_fan",
+    "name": "Oil cooler fan",
+    "desc": "Oil Cooler Fan",
+    "note": "Touring models Year 2017-Later Set New value to Enable when the vehicle is equipped with Oil Cooler Fan Set Disable when the oil cooler is passive and doesn't have a fan",
+    "type": "cfgbit",
+    "pos": 4,
+    "mask": 32,
+    "vmin": 0,
+    "vmax": 0,
+    "step": 0,
+    "cmd": "",
+    "delay_ms": 0
+   },
+   {
+    "key": "cruise_control",
+    "name": "Cruise Control",
+    "desc": "Enable/Disable Cruise Control The setting is possible only if everything is right mounted and functional.",
+    "note": "",
+    "type": "cfgbit",
+    "pos": 7,
+    "mask": 1,
+    "vmin": 0,
+    "vmax": 0,
+    "step": 0,
+    "cmd": "",
+    "delay_ms": 0
+   },
+   {
+    "key": "reset_afv_8000",
+    "name": "Reset air-fuel values (AFV)",
+    "desc": "By this function will be reset Air Fuel Values.",
+    "note": "",
+    "type": "reset",
+    "pos": 0,
+    "mask": 0,
+    "vmin": 0,
+    "vmax": 0,
+    "step": 0,
+    "cmd": "2F0508038000",
+    "delay_ms": 10000
+   },
+   {
+    "key": "chassis_fan_kit_speedo",
+    "name": "Chassis fan kit",
+    "desc": "Chassis fan kit",
+    "note": "Also needs a write to the speedometer module (0x7F2) with its own security access - not supported yet",
+    "type": "unsupported",
+    "pos": 0,
+    "mask": 0,
+    "vmin": 0,
+    "vmax": 0,
+    "step": 0,
+    "cmd": "",
+    "delay_ms": 0
+   }
+  ],
+  "profiles": [
+   {
+    "name": "942794",
+    "kinds": ["idle_speed", "exhaust_actuator", "air_cleaner_intake_valve", "automatic_compression_release_acr", "side_stand_switch", "reset_afv_0301", "pairing", "speedo_calibration"]
+   },
+   {
+    "name": "942824",
+    "kinds": ["idle_speed", "exhaust_actuator", "air_cleaner_intake_valve", "automatic_compression_release_acr", "side_stand_switch", "reset_afv_0301", "pairing", "speedo_calibration"]
+   },
+   {
+    "name": "9428B4",
+    "kinds": ["idle_speed", "exhaust_actuator_3_2", "automatic_compression_release_acr_4_4", "cruise_control_speedo", "eitms_idle_temperature_management", "side_stand_switch", "reset_afv_0301", "pairing", "speedo_calibration"]
+   },
+   {
+    "name": "942954",
+    "kinds": ["idle_speed", "exhaust_actuator_3_2", "automatic_compression_release_acr_4_4", "cruise_control_speedo", "eitms_idle_temperature_management", "side_stand_switch", "reset_afv_0301", "pairing", "speedo_calibration"]
+   },
+   {
+    "name": "9429F4",
+    "kinds": ["idle_speed", "exhaust_actuator_3_2", "air_cleaner_intake_valve", "automatic_compression_release_acr_4_4", "cruise_control_speedo", "eitms_idle_temperature_management", "side_stand_switch", "reset_afv_0301", "pairing", "speedo_calibration", "chassis_fan_kit"]
+   },
+   {
+    "name": "942AB4",
+    "kinds": ["idle_speed", "exhaust_actuator", "automatic_compression_release_acr", "eitms_idle_temperature_management", "reset_afv_0301", "side_stand_switch", "pairing", "speedo_calibration"]
+   },
+   {
+    "name": "942B44",
+    "kinds": ["idle_speed", "exhaust_actuator_3_2", "air_cleaner_intake_valve", "automatic_compression_release_acr_4_4", "eitms_idle_temperature_management", "side_stand_switch", "reset_afv_0301", "pairing", "speedo_calibration"]
+   },
+   {
+    "name": "942BE4",
+    "kinds": ["idle_speed", "exhaust_actuator_3_2", "automatic_compression_release_acr_4_4", "cruise_control_speedo", "eitms_idle_temperature_management", "side_stand_switch", "reset_afv_0301", "pairing", "speedo_calibration"]
+   },
+   {
+    "name": "942C84",
+    "kinds": ["idle_speed", "exhaust_actuator_3_2", "automatic_compression_release_acr_4_4", "eitms_idle_temperature_management", "side_stand_switch", "reset_afv_0301", "pairing", "speedo_calibration"]
+   },
+   {
+    "name": "942D14",
+    "kinds": ["idle_speed", "exhaust_actuator_3_2", "automatic_compression_release_acr_4_4", "eitms_idle_temperature_management", "side_stand_switch", "reset_afv_0301", "pairing", "speedo_calibration"]
+   },
+   {
+    "name": "942DA4",
+    "kinds": ["exhaust_actuator_3_2", "automatic_compression_release_acr_4_4", "cruise_control_speedo", "eitms_idle_temperature_management", "oil_cooler_fan", "side_stand_switch", "reset_afv_0301", "pairing", "chassis_fan_kit", "speedo_calibration"]
+   },
+   {
+    "name": "942E54",
+    "kinds": ["idle_speed", "exhaust_actuator_3_2", "air_cleaner_intake_valve", "automatic_compression_release_acr_4_4", "cruise_control", "eitms_idle_temperature_management", "side_stand_switch", "reset_afv_0301", "pairing", "speedo_calibration", "side_stand_switch"]
+   },
+   {
+    "name": "942EA4",
+    "kinds": ["idle_speed", "exhaust_actuator_3_2", "air_cleaner_intake_valve", "automatic_compression_release_acr_4_4", "cruise_control", "eitms_idle_temperature_management", "side_stand_switch", "reset_afv_0301", "pairing", "speedo_calibration", "side_stand_switch"]
+   },
+   {
+    "name": "942EF4",
+    "kinds": ["exhaust_actuator_3_2", "automatic_compression_release_acr_4_4", "cruise_control_speedo", "eitms_idle_temperature_management", "oil_cooler_fan", "side_stand_switch", "reset_afv_0301", "pairing", "chassis_fan_kit", "speedo_calibration"]
+   },
+   {
+    "name": "942FA4",
+    "kinds": ["exhaust_actuator_3_2", "automatic_compression_release_acr_4_4", "cruise_control_speedo", "eitms_idle_temperature_management", "side_stand_switch", "reset_afv_0301", "pairing", "speedo_calibration"]
+   },
+   {
+    "name": "94CBB4",
+    "kinds": ["automatic_compression_release_acr_4_4", "cruise_control_speedo", "eitms_idle_temperature_management", "side_stand_switch", "reset_afv_8000", "pairing", "speedo_calibration", "oil_cooler_fan", "chassis_fan_kit_speedo"]
+   }
+  ],
+  "rules": [
+   ["31903-11", 0],
+   ["31904-11", 1],
+   ["34247-11", 2],
+   ["34249-11", 3],
+   ["41000006A", 6],
+   ["41000006", 5],
+   ["41000057", 7],
+   ["41000061", 8],
+   ["41000161", 9],
+   ["41000307", 10],
+   ["41000326", 11],
+   ["41000434", 14],
+   ["41000326A", 12],
+   ["41000509", 13],
+   ["41000677", 15],
+   ["31700014", 15],
+   ["41000669", 15],
+   ["41000706", 15],
+   ["41000713", 15],
+   ["41000714", 15],
+   ["41700014", 15],
+   ["60700014", 15],
+   ["77600014", 15],
+   ["96600014", 15],
+   ["41999999", 15],
+   ["41001151", 15],
+   ["41001274", 15],
+   ["41001347", 15],
+   ["41001348", 15],
+   ["41001349", 15],
+   ["41001352", 15],
+   ["41001355", 15],
+   ["41001357", 15]
+  ],
+  "default_profile": 4
+ }
+}
