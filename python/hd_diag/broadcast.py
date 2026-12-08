@@ -19,9 +19,13 @@ Safety: broadcast frame 0x532 ("Pin Code") is masked everywhere - it is counted,
 recorded, replayed or bridged (secure.MASKED_CAN_IDS). Recordings can contain the VIN and location-linked data;
 PRIVACY_NOTE says so wherever a log is saved.
 
-The signal positions come from frames seen on one 2017 Sportster XL1200X (the Harley-Davidson-CAN-Bus project,
-MIT - see docs/research/live-bike-data.md). Scaling is not known yet, so values are shown raw; other models and
-years may differ.
+Two sources for the signals, both unconfirmed (see docs/research/live-bike-data.md):
+* frames seen on one 2017 Sportster XL1200X (the Harley-Davidson-CAN-Bus project, MIT) - battery, neutral, side
+  stand, throttle, lights, clutch, menu button; scaling not known, so shown raw;
+* the community map in HarleyDroid EVO's passive CAN decoder (HarleyCan.kt, commit 668b63e - Copyright (C)
+  2010-2012 Stelian Pop, (C) 2026 Quickosss, GPL-3.0-or-later) - road speed (0x521), odometer (0x5C0), engine
+  temperature (0x541) and a tentative engine speed (0x5C1), decoded as HarleyDroid EVO does. Its author calls the
+  map best-effort and says layouts vary across models and years.
 """
 from __future__ import annotations
 
@@ -45,7 +49,8 @@ REALDASH_PORT = 35000                    # RealDash's default port for a CAN-ove
 REALDASH_HEADER = bytes((0x44, 0x33, 0x22, 0x11))
 PRIVACY_NOTE = ("Recordings can contain the VIN and location-linked data - check a log before you share it. "
                 "Frame 0x532 (anti-theft PIN) is never recorded.")
-UNCONFIRMED = "seen on one 2017 Sportster - other bikes may differ; scaling unknown, shown raw"
+UNCONFIRMED = ("unconfirmed: from one 2017 Sportster (raw values) and HarleyDroid EVO's community map (marked *) - "
+               "other models and years may differ")
 
 FrameCallback = Callable[[float, int, bytes], None]
 
@@ -58,8 +63,10 @@ class SignalDef:
     can_id: int
     length: int | None          # frame length the signal lives in (None: any)
     byte: int                   # byte index the value comes from
-    kind: str                   # "raw" (byte value), "flag" (bit mask), "match" (byte == value), "stand"
+    kind: str                   # "raw" (byte value), "flag" (bit mask), "match" (byte == value), "stand";
+                                # HarleyDroid EVO map: "speed", "odometer", "temp", "rpm"
     arg: int = 0
+    source: str = "sportster"   # "sportster" (one 2017 XL1200X) or "harleydroid" (HarleyDroid EVO community map)
 
 
 SIGNAL_DEFS = [
@@ -71,7 +78,13 @@ SIGNAL_DEFS = [
     SignalDef("high_beam", "High beam", 0x550, 6, 0, "flag", 0x08),
     SignalDef("clutch", "Clutch pulled in", 0x550, 6, 0, "flag", 0x01),
     SignalDef("menu_button", "Menu / scroll button", 0x550, 8, 0, "match", 0x04),
+    # HarleyDroid EVO's community map (HarleyCan.kt) - best-effort upstream, any frame length it accepts
+    SignalDef("road_speed", "Road speed *", 0x521, None, 1, "speed", source="harleydroid"),
+    SignalDef("odometer", "Odometer *", 0x5C0, None, 5, "odometer", source="harleydroid"),
+    SignalDef("engine_temp", "Engine temperature *", 0x541, None, 5, "temp", source="harleydroid"),
+    SignalDef("engine_speed", "Engine speed (tentative) *", 0x5C1, None, 0, "rpm", source="harleydroid"),
 ]
+MIN_LENGTH = {"speed": 2, "odometer": 3, "temp": 1, "rpm": 2}
 
 
 @dataclass(frozen=True)
@@ -79,13 +92,40 @@ class Signal:
     key: str
     name: str
     text: str                    # what to show ("on", "down", "141"...)
-    raw: int                     # the byte it came from
+    raw: int                     # the byte it came from (HarleyDroid map: the decoded number)
     can_id: int
+    source: str = "sportster"
+
+
+def _community(defn: SignalDef, data: bytes) -> tuple[int, str] | None:
+    """HarleyDroid EVO HarleyCan.parse(), value for value (None where it would mark the frame unknown)."""
+    if len(data) < MIN_LENGTH[defn.kind]:
+        return None
+    if defn.kind == "speed":                 # byte 1; byte 2 when byte 1 is 0 and byte 2 is not
+        kmh = data[2] if len(data) >= 3 and data[1] == 0 and data[2] else data[1]
+        return kmh, f"{kmh} km/h"
+    if defn.kind == "odometer":              # 24-bit big endian in bytes 5-7 (the last three of a short frame)
+        part = data[5:8] if len(data) >= 8 else data[-3:]
+        km = int.from_bytes(part, "big")
+        return km, f"{km} km"
+    if defn.kind == "temp":                  # byte 5 in degrees C (the last byte of a short frame)
+        celsius = data[5] if len(data) >= 6 else data[-1]
+        return celsius, f"{celsius} \u00b0C"
+    # rpm: bytes 0-1 big endian / 4 when plausible, else bytes 2-3
+    for start in (0, 2):
+        if len(data) >= start + 2:
+            rpm = int.from_bytes(data[start:start + 2], "big") // 4
+            if 1 <= rpm <= 9000:
+                return rpm, f"{rpm} rpm"
+    return None
 
 
 def _decode(defn: SignalDef, data: bytes) -> Signal | None:
     if defn.length is not None and len(data) != defn.length:
         return None
+    if defn.source == "harleydroid":
+        value = _community(defn, data)
+        return Signal(defn.key, defn.name, value[1], value[0], defn.can_id, defn.source) if value else None
     if len(data) <= defn.byte:
         return None
     raw = data[defn.byte]
@@ -515,7 +555,8 @@ class RealDashServer:
 
 def realdash_xml() -> str:
     """A RealDash CAN description (Settings -> Connections -> RealDash CAN -> select this file) for the decoded
-    signals. Values are raw bytes - the scaling is not known yet - so set gauge ranges / indicators in RealDash."""
+    signals. The Sportster values are raw bytes (scaling not known yet - set gauge ranges / indicators in RealDash);
+    the HarleyDroid EVO map values are scaled as that project decodes them."""
     names = {
         "battery_raw": "HD Battery raw (0x530 b5)",
         "neutral": "HD Neutral byte (0x530 b2, 129 = neutral)",
@@ -523,17 +564,26 @@ def realdash_xml() -> str:
         "throttle_raw": "HD Throttle raw (0x544 b0)",
         "lights0": "HD Lights byte 0 (0x550 b0: 1 clutch, 8 high beam)",
         "lights2": "HD Lights byte 2 (0x550 b2: 2 low beam)",
+        "road_speed": "HD Road speed km/h (0x521 b1, HarleyDroid map)",
+        "engine_temp": "HD Engine temperature C (0x541 b5, HarleyDroid map)",
+        "odometer": "HD Odometer km (0x5C0 b5-7, HarleyDroid map)",
+        "engine_speed": "HD Engine speed rpm (0x5C1 b0-1 / 4, tentative, HarleyDroid map)",
     }
-    frames = {0x530: [("battery_raw", 5), ("neutral", 2)], 0x542: [("side_stand", 0)],
-              0x544: [("throttle_raw", 0)], 0x550: [("lights0", 0), ("lights2", 2)]}
+    # key, offset, length, conversion (multi-byte values are big endian)
+    frames = {0x530: [("battery_raw", 5, 1, ""), ("neutral", 2, 1, "")], 0x542: [("side_stand", 0, 1, "")],
+              0x544: [("throttle_raw", 0, 1, "")], 0x550: [("lights0", 0, 1, ""), ("lights2", 2, 1, "")],
+              0x521: [("road_speed", 1, 1, "")], 0x541: [("engine_temp", 5, 1, "")],
+              0x5C0: [("odometer", 5, 3, "")], 0x5C1: [("engine_speed", 0, 2, "V/4")]}
     lines = ['<?xml version="1.0" encoding="utf-8"?>',
              f"<!-- HD-Diag-ESP32: Harley-Davidson broadcast frames ({UNCONFIRMED}). -->",
              '<RealDashCAN version="2">', "  <frames>"]
     for can_id, values in frames.items():
         assert not mask_can_id(can_id)
         lines.append(f'    <frame id="0x{can_id:03X}">')
-        for key, offset in values:
-            lines.append(f'      <value name={quoteattr(names[key])} offset="{offset}" length="1"></value>')
+        for key, offset, length, conversion in values:
+            extra = (' endianness="big"' if length > 1 else "") + (f' conversion="{conversion}"' if conversion else "")
+            lines.append(f'      <value name={quoteattr(names[key])} offset="{offset}" length="{length}"{extra}>'
+                         '</value>')
         lines.append("    </frame>")
     lines += ["  </frames>", "</RealDashCAN>", ""]
     return "\n".join(lines)
