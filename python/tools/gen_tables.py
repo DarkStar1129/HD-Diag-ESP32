@@ -19,6 +19,8 @@ Reads:  src/core/config.h              -> modules.json  (module CAN IDs, UDS ser
         src/modules/ecm/ecm_special_data.h -> special.json (ECM special functions per calibration)
         src/modules/ecm/ecm_algo_data*.h -> ecm_seedkey_t1.bin / ecm_seedkey_t2.bin (ECM seed->key tables,
                                             big-endian 16-bit words in firmware order)
+        src/modules/{bcm,spdo,rad}/*_special_data.h -> config.json (configuration options per module)
+        src/modules/bcm/bcm_algo_data.h  -> bcm_seedkey.bin (BCM seed->key table, flat, big-endian words)
 """
 from __future__ import annotations
 
@@ -451,6 +453,80 @@ def parse_ecm_special(src_dir: Path) -> dict:
                     "default_profile": _c_int_define(header, "ECM_SPC_DEFAULT_PROFILE")}}
 
 
+# ---- configuration options (BCM / speedometer / radio) ---------------------------------------------------------
+def _cfg_options(header: str) -> dict[str, list]:
+    """Every `static const CfgOpt NAME[] = {...}` / `BcmSpcOpt` option list: name -> [[text, val, val2], ...]."""
+    options = {}
+    for name in re.findall(r"static const CfgOpt\s+(\w+)\s*\[\]", header):
+        options[name] = [[_c_string(r[0][1:-1]), _num(r[1]), _num(r[2])] for r in _c_tree(_c_block(header, name))]
+    return options
+
+
+def _cfg_string(token: str, header: str) -> str:
+    """A string literal, or a `#define NAME "..."` used in its place."""
+    if token.startswith('"'):
+        return _c_string(token[1:-1])
+    match = re.search(r"#define\s+" + re.escape(token) + r"\s+" + _STR, header)
+    if not match:
+        raise SystemExit(f"gen_tables: string {token} not found")
+    return _c_string(match.group(1))
+
+
+def _cfg_functions(header: str, name: str) -> list[dict]:
+    """CfgFn rows -> dicts; `nopt` may be a number or NOPT(array) (= the whole option list)."""
+    options = _cfg_options(header)
+    fns = []
+    for row in _c_tree(_c_block(header, name)):
+        key, title, desc, did, pos, mask, rmask, did2, pos2, mask2, opts, nopt, warn = row
+        opt_list = options[opts]
+        count = len(opt_list) if "(" in nopt else int(nopt)
+        if not 0 < count <= len(opt_list):
+            raise SystemExit(f"gen_tables: {name} {key}: bad option count {nopt}")
+        fns.append({"key": _c_string(key[1:-1]), "name": _c_string(title[1:-1]), "desc": _c_string(desc[1:-1]),
+                    "did": _num(did), "pos": _num(pos), "mask": _num(mask), "rmask": _num(rmask),
+                    "did2": _num(did2), "pos2": _num(pos2), "mask2": _num(mask2),
+                    "options": opt_list[:count], "warn": _cfg_string(warn, header)})
+    return fns
+
+
+def _cfg_profiles(header: str, name: str) -> list[dict]:
+    rows = re.findall(r'\{\s*' + _STR + r'\s*,\s*(\w+)\s*,', _c_block(header, name))
+    return [{"name": _c_string(title), "functions": _cfg_functions(header, fns)} for title, fns in rows]
+
+
+def parse_config_options(src_dir: Path) -> dict:
+    """bcm/spdo/rad *_special_data.h -> configuration options per module."""
+    def read(path: str) -> tuple[str, str]:
+        raw = (src_dir / "modules" / path).read_text(encoding="utf-8")
+        return raw, _strip_comments(raw)
+
+    _, bcm = read("bcm/bcm_special_data.h")
+    bcm_fns = []
+    for row in _c_tree(_c_block(bcm, "BCM_SPC_FNS")):
+        key, title, desc, did, mask, rmask, nopt, opts, warn = row
+        bcm_fns.append({"key": _c_string(key[1:-1]), "name": _c_string(title[1:-1]), "desc": _c_string(desc[1:-1]),
+                        "did": _num(did), "pos": 0, "mask": _num(mask), "rmask": _num(rmask),
+                        "did2": 0, "pos2": 0, "mask2": 0,
+                        "options": [[_c_string(o[0][1:-1]), _num(o[1]), 0] for o in opts][:int(nopt)],
+                        "warn": _cfg_string(warn, bcm)})
+    if len(bcm_fns) != _c_int_define(bcm, "BCM_SPC_FN_COUNT"):
+        raise SystemExit("gen_tables: BCM_SPC_FN_COUNT does not match BCM_SPC_FNS")
+    _, spdo = read("spdo/spdo_special_data.h")
+    _, rad = read("rad/rad_special_data.h")
+    rad_rules = [[_c_string(p), int(i)] for p, i in re.findall(r"\{\s*" + _STR + r"\s*,\s*(-?\d+)\s*\}",
+                                                                 _c_block(rad, "RAD_SPC_RULES"))]
+    return {"_source": "src/modules/bcm/bcm_special_data.h, spdo/spdo_special_data.h, rad/rad_special_data.h",
+            "_format": {"functions": "pos = byte index in the DID's data block; mask = bits written; rmask = bits "
+                                     "compared to recognise an option; did2/pos2/mask2 = a linked second field "
+                                     "(written with the option's third value); options = [text, value, value2]; "
+                                     "warn = needs confirmation",
+                        "rules": "[identification prefix, profile index] - longest prefix wins"},
+            "BCM": {"profiles": [{"name": "BCM", "functions": bcm_fns}], "rules": [], "default_profile": 0},
+            "SPEEDO": {"profiles": _cfg_profiles(spdo, "SPDO_SPC_PROFILES"), "rules": [], "default_profile": 0},
+            "RADIO": {"profiles": _cfg_profiles(rad, "RAD_SPC_PROFILES"), "rules": rad_rules,
+                      "default_profile": _c_int_define(rad, "RAD_SPC_DEFAULT_PROFILE")}}
+
+
 def _compact(value, indent: int = 0) -> str:
     """JSON with lists of plain values kept on one line (readable tables, small diffs)."""
     pad = " " * (indent + 1)
@@ -465,7 +541,8 @@ def _compact(value, indent: int = 0) -> str:
 def parse_seedkey_table(text: str, name: str) -> bytes:
     """`const uint16_t NAME[] PROGMEM = {0x...};` -> big-endian words, checked against NAME_LEN."""
     words = [int(w, 16) for w in re.findall(r"0x([0-9A-Fa-f]{4})", _c_block(_strip_comments(text), name))]
-    expected = _c_int_define(text, name + "_LEN")
+    size = re.search(r"\b" + name + r"\s*\[\s*(\d+)\s*\]", text)
+    expected = int(size.group(1)) if size else _c_int_define(text, name + "_LEN")
     if len(words) != expected:
         raise ValueError(f"{name}: {len(words)} words, header says {expected}")
     return b"".join(w.to_bytes(2, "big") for w in words)
@@ -494,6 +571,7 @@ def main() -> int:
         "outputs.json": {"_compact": True, **parse_outputs(REPO / "src")},
         "procedures.json": {"_compact": True, **parse_procedures(REPO / "src")},
         "special.json": {"_compact": True, **parse_ecm_special(REPO / "src")},
+        "config.json": {"_compact": True, **parse_config_options(REPO / "src")},
         "live_data.json": {"_compact": True, **parse_live_data(CONFIG_H.read_text(encoding="utf-8"),
                                                                 LIVE_JS.read_text(encoding="utf-8"))},
     }
@@ -502,6 +580,8 @@ def main() -> int:
         (algo / "ecm_algo_data_t1.h").read_text(encoding="utf-8"), "ECM_SEEDKEY_TABLE1")
     outputs["ecm_seedkey_t2.bin"] = parse_seedkey_table(
         (algo / "ecm_algo_data.h").read_text(encoding="utf-8"), "ECM_SEEDKEY_TABLE")
+    outputs["bcm_seedkey.bin"] = parse_seedkey_table(
+        (REPO / "src" / "modules" / "bcm" / "bcm_algo_data.h").read_text(encoding="utf-8"), "BCM_SEEDKEY_TABLE")
     stale = []
     for filename, data in outputs.items():
         path = OUT_DIR / filename

@@ -9,6 +9,9 @@ pick the table; the low key byte is XOR'd with (F1F4 payload byte 1 & 0x4A).
 
 SPEEDO (0x7F2): key16 = (6151 * seed16 ^ 8209) & 0xFFFF.
 ABS (0x7E1, used by the guided bleed): m = ((seed16 - 25110) << 4) + 160, key = the low two bytes of m.
+BCM (0x7E2): flat table lookup, key16 = table[seed16] (bcm_seedkey.bin, generated from bcm_algo_data.h).
+LHC / RHC (0x7E3 / 0x7E5): key16 = seed16 XOR 0xFFFF.
+RADIO (0x7F1): no algorithm - the key comes from DID 0xFDBD (see radio_key()).
 
 tests/test_security_parity.py compiles the firmware's C++ and compares every seed of every algorithm.
 """
@@ -95,3 +98,40 @@ def abs_key(seed: bytes) -> bytes | None:
         return None
     m = (((seed[0] << 8 | seed[1]) - 25110) << 4) + 160
     return (m & 0xFFFF).to_bytes(2, "big")
+
+
+BCM_TABLE_LEN = 65536
+
+
+@lru_cache(maxsize=None)
+def _bcm_table() -> bytes:
+    data = resources.files("hd_diag.data").joinpath("bcm_seedkey.bin").read_bytes()
+    if len(data) != 2 * BCM_TABLE_LEN:
+        raise RuntimeError(f"bcm_seedkey.bin is damaged ({len(data)} bytes)")
+    return data
+
+
+def bcm_key(seed: bytes) -> bytes | None:
+    """Two-byte key for a BCM seed (bcm_algo.cpp: flat table, key16 = table[seed16], no flag)."""
+    if len(seed) < 2:
+        return None
+    index = 2 * (seed[0] << 8 | seed[1])
+    return _bcm_table()[index:index + 2]
+
+
+def hc_key(seed: bytes) -> bytes | None:
+    """Two-byte key for a hand control (LHC / RHC) seed: seed XOR 0xFFFF (lhc_special.cpp / rhc_special.cpp)."""
+    if len(seed) < 2:
+        return None
+    return bytes((seed[0] ^ 0xFF, seed[1] ^ 0xFF))
+
+
+def radio_key(seed: bytes, fdbd: bytes | None) -> tuple[bytes | None, str]:
+    """The radio has no algorithm: the seed must equal bytes 1-2 of DID 0xFDBD (read just before the seed
+    request) and the key is bytes 3-4 (rad_special.cpp radComputeSecurityKey). Returns (key, reason if None)."""
+    if len(seed) < 2 or fdbd is None or len(fdbd) < 4:
+        return None, f"RAD unlock failed: DID 0xFDBD returned only {len(fdbd or b'')} byte(s) (need at least 4)"
+    if seed[:2] != fdbd[:2]:
+        return None, (f"RAD unlock failed: seed {seed[:2].hex().upper()} from 27 01 does not match DID 0xFDBD "
+                      f"bytes 1-2 ({fdbd[:2].hex().upper()})")
+    return bytes(fdbd[2:4]), ""
