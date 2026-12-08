@@ -131,7 +131,7 @@ def test_xml_describes_the_decoded_frames():
     assert xml.startswith('<?xml') and '<frame id="0x544">' in xml and 'offset="5"' in xml
     import xml.etree.ElementTree as ET
     root = ET.fromstring(xml)
-    assert root.tag == "RealDashCAN" and len(root.find("frames")) == 4
+    assert root.tag == "RealDashCAN" and len(root.find("frames")) == 8
 
 
 def test_simulated_bike_broadcasts():
@@ -139,10 +139,10 @@ def test_simulated_bike_broadcasts():
     ride.mode = "engine_off"
     b = BikeBroadcast(ride)
     frames = dict(b.due(0.0))
-    assert set(frames) == {0x530, 0x532, 0x542, 0x544, 0x550} and b.due(0.0) == []
+    assert set(frames) == {0x521, 0x530, 0x532, 0x541, 0x542, 0x544, 0x550, 0x5C0, 0x5C1} and b.due(0.0) == []
     assert frames[0x542][0] == 0x30 and frames[0x544][0] == 0 and frames[0x530][2] == 0x81
     assert frames[0x530][5] == round(ride.values()["battery_voltage"] * 10)
-    assert [i for i, _ in b.due(0.06)] == [0x544]             # 20 Hz throttle frame
+    assert [i for i, _ in b.due(0.06)] == [0x544, 0x5C1]             # 20 Hz throttle and engine-speed frames
 
 
 def test_listening_alongside_diagnostics():
@@ -165,3 +165,39 @@ def test_obdlink_cannot_listen():
     transport = StnTransport.__new__(StnTransport)
     with pytest.raises(TransportError, match="cannot listen"):
         transport.add_frame_listener(lambda *a: None)
+
+
+def test_harleydroid_community_map():
+    """HarleyDroid EVO's own test vectors (HarleyCanParseTest.kt) give the same values here."""
+    def one(can_id, data):
+        sigs = decode_signals({(can_id, len(data)): bytes(data)})
+        assert len(sigs) <= 1 and all(s.source == "harleydroid" for s in sigs)
+        return sigs[0] if sigs else None
+
+    assert one(0x521, [0x00, 0x64, 0, 0, 0, 0, 0]).text == "100 km/h"
+    assert one(0x521, [0x00, 0x00, 0x32, 0, 0, 0, 0, 0]).raw == 0x32          # byte 2 when byte 1 is 0
+    assert one(0x5C0, [0, 0, 0, 0, 0, 0x00, 0x13, 0x88]).text == "5000 km"
+    assert one(0x5C0, [0x00, 0x13, 0x88]).raw == 5000                         # short frame: last three bytes
+    assert one(0x541, [0, 0, 0, 0, 0, 0x50, 0, 0]).text == "80 °C"
+    rpm = 1885
+    assert one(0x5C1, [(rpm * 4) >> 8, (rpm * 4) & 0xFF, 0, 0, 0, 0, 0, 0]).text == "1885 rpm"
+    assert one(0x5C1, [0xFF, 0xFF, 0x1D, 0x74, 0, 0, 0, 0]).raw == 1885       # implausible pair -> bytes 2-3
+    assert one(0x5C1, [0, 0, 0, 0]) is None                                   # no plausible value: not shown
+    assert one(0x521, [0x10]) is None                                         # too short
+
+
+def test_simulated_bike_sends_the_community_frames():
+    from hd_diag.sim.broadcast import BikeBroadcast
+    from hd_diag.sim.ride import RideModel
+    ride = RideModel()
+    frames = {(i, len(d)): d for i, d in BikeBroadcast(ride).due(0.0)}
+    sig = {s.key: s for s in decode_signals(frames)}
+    v = ride.values()
+    assert sig["odometer"].raw == round(v["odometer_km"]) and sig["engine_temp"].raw == round(v["engine_temperature"])
+    assert abs(sig["engine_speed"].raw - v["engine_speed"]) <= 1
+
+
+def test_realdash_xml_scales_the_community_values():
+    xml = realdash_xml()
+    assert '<frame id="0x5C1">' in xml and 'length="2" endianness="big" conversion="V/4"' in xml
+    assert '<frame id="0x5C0">' in xml and 'offset="5" length="3" endianness="big"' in xml

@@ -75,7 +75,7 @@ Pick **Simulated bike** on the Connection page to try it without hardware.
 | ![Modules](docs/screenshots/03-modules-scan.png) Module scan with trouble-code counts; double-click a module for its ECU information | ![ECU Info](docs/screenshots/04-ecu-info.png) ECU information and the decoded VIN |
 | ![Trouble codes](docs/screenshots/05-trouble-codes.png) Read / clear trouble codes (clearing asks first), offline lookup | ![Connection](docs/screenshots/02-connection-connected.png) Adapter choice and connection |
 | ![Live data](docs/screenshots/06-live-data.png) Live data: main values as tiles, several modules at once | ![Live data values](docs/screenshots/06b-live-data-values.png) Charts of chosen values (double-click a value) and the full list |
-| ![Bus monitor](docs/screenshots/06c-bus-monitor.png) Bus Monitor: broadcast frames, listen only - rates, changed bytes, 0x532 masked | |
+| ![Bus monitor](docs/screenshots/06c-bus-monitor.png) Bus Monitor: broadcast frames, listen only - rates, changed bytes, 0x532 masked | ![Decoded signals](docs/screenshots/06d-bus-signals.png) Decoded broadcast signals (`*` = HarleyDroid EVO community map) |
 | ![Output tests](docs/screenshots/07-output-tests.png) Output tests: the module's own test set, live state and time limits | ![Special functions](docs/screenshots/08-special-functions.png) Speedometer calibration with a suggested value, TPS / AFV reset |
 | ![ABS bleed](docs/screenshots/09-abs-bleed.png) Guided ABS bleed: live brake pressure and the pump-pulse count | ![Engine configuration](docs/screenshots/08b-engine-configuration.png) Idle speed and engine configuration bits (saved, verified, restorable) |
 | ![Configuration](docs/screenshots/09b-configuration.png) Configuration options of the BCM, cluster, radio and hand controls | ![Security & Key Fobs](docs/screenshots/10-security.png) Security & Key Fobs: anti-theft PIN, fobs, auto-arm, TPMS, VIN - behind the disclaimer |
@@ -212,9 +212,12 @@ of the app keeps working (scan, codes and live data still run alongside).
 * **Frames** - every ID seen with its rate, count and latest bytes; bytes that changed in the last second are
   orange (`*` in the terminal). Operate a control and watch which byte follows it - this is the tool for decoding
   more signals. The 0x7C0-0x7FF diagnostic range is hidden unless asked for.
-* **Decoded signals** - battery, neutral, side stand, throttle, low / high beam, clutch, menu button, from frames
-  seen on one 2017 Sportster (the Harley-Davidson-CAN-Bus project, see `docs/research/live-bike-data.md`). The
-  scaling is not known yet, so values are shown raw; other models and years may differ.
+* **Decoded signals** - all unconfirmed, see `docs/research/live-bike-data.md`; other models and years may differ:
+  * battery, neutral, side stand, throttle, low / high beam, clutch, menu button, from frames seen on one 2017
+    Sportster (the Harley-Davidson-CAN-Bus project) - scaling not known yet, so shown raw;
+  * road speed (0x521), odometer (0x5C0), engine temperature (0x541) and a tentative engine speed (0x5C1), marked
+    `*`, from the community map in [HarleyDroid EVO](https://github.com/QuickosssLabs/HarleyDroidEVO) (GPL-3.0),
+    decoded and scaled exactly as it does. Its author calls the map best-effort.
 * **Record / replay** - frames to CSV (time, ID, length, bytes), and a recording played back through the same path,
   so the page works without a bike or adapter. **Recordings can contain the VIN and location-linked data** - check a
   log before sharing it.

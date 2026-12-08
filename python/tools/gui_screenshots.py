@@ -105,6 +105,8 @@ def main() -> int:
         app.processEvents()
         time.sleep(0.01)
     shot("Bus Monitor", "06c-bus-monitor")
+    bus.scroll.ensureWidgetVisible(bus.signals_card, 0, 0)
+    shot("Bus Monitor", "06d-bus-signals")
     bus.stop()
     outputs = win.page_widgets["Output Tests"]
     win.show_page("Output Tests")

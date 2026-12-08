@@ -73,7 +73,7 @@ class BusMonitorPage(Page):
                                     "which byte follows it.", "muted", wrap=True))
         self.content.addWidget(frames)
 
-        signals = Card("Decoded signals")
+        signals = self.signals_card = Card("Decoded signals")
         signals.body.addWidget(label(f"Known so far ({UNCONFIRMED}).", "muted", wrap=True))
         self.signal_grid = QGridLayout()
         self.signal_grid.setHorizontalSpacing(24)

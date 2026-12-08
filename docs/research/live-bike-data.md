@@ -32,6 +32,23 @@ operating the controls.
 
 The same project confirmed the 6-pin diagnostic connector's **pin 1 = CAN-H, pin 3 = CAN-L** (now in the README).
 
+### Community map from HarleyDroid EVO
+
+[HarleyDroid EVO](https://github.com/QuickosssLabs/HarleyDroidEVO) (the 2026 continuation of HarleyDroid, GPL-3.0-or-later,
+Copyright (C) 2010-2012 Stelian Pop, (C) 2026 Quickosss) has a passive CAN decoder, `HarleyCan.kt` (commit
+668b63e), built from a community / RealDash-style map. Its author calls it **best-effort - layouts vary across models
+and years**. The laptop app's Bus Monitor decodes these the same way, marked `*`:
+
+| CAN ID | Signal | How HarleyDroid EVO decodes it |
+|---|---|---|
+| 0x521 | Road speed | byte 1 in km/h; byte 2 instead when byte 1 is 0 and byte 2 is not |
+| 0x5C0 | Odometer | bytes 5-7, 24-bit big endian, in km (a shorter frame: its last 3 bytes) |
+| 0x541 | Engine temperature | byte 5 in degrees C (a shorter frame: its last byte) |
+| 0x5C1 | Engine speed (tentative) | bytes 0-1 big endian / 4 when 1-9000 rpm, else bytes 2-3 |
+
+It also reads the clutch from 0x550 byte 0 bit 0 and neutral from 0x530 byte 2 (`& 0x81`), matching the table above,
+and estimates the gear from engine speed / road speed - not ported here (a guess, not a bus signal).
+
 ## Where the firmware stands
 
 - `CanDriver::init()` sets the ESP32 (SJA1000-style) acceptance filter to **0x7C0-0x7FF only** - the diagnostic
