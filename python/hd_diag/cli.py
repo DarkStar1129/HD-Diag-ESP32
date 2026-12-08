@@ -846,6 +846,25 @@ def cmd_procedure(args) -> int:
         return 0 if prompt.kind == "done" else 2
 
 
+def cmd_web(args) -> int:
+    from .web import WebServer
+    with open_conn(args) as conn:
+        try:
+            server = WebServer(conn, host=args.host, port=args.http_port, password=args.password,
+                               quiet=not args.verbose)
+        except OSError as exc:
+            raise SystemExit(f"cannot listen on {args.host}:{args.http_port}: {exc}")
+        shown = "localhost" if args.host in ("127.0.0.1", "::1") else args.host
+        print(f"HD-Diag web UI on {conn.description}")
+        print(f"  open    http://{shown}:{server.port}/")
+        if args.host == "0.0.0.0":
+            print("  (listening on every network interface - use this computer's address on your phone or tablet)")
+        print(f"  password {server.password}")
+        print("Ctrl+C stops the server; every output test is returned to the ECUs first.")
+        server.serve_forever()
+    return 0
+
+
 def cmd_selftest(_args) -> int:
     channel = f"hd-selftest-{uuid.uuid4().hex[:8]}"
     ecm = tables.module("ECM")
@@ -1024,6 +1043,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("id", nargs="?", help=", ".join(procedures.OFFERED))
     s.add_argument("--log", action="store_true", help="print every request and reply at the end")
     s.set_defaults(func=cmd_procedure)
+
+    s = sub.add_parser("web", help="serve the ESP32's web UI from this computer (phone / tablet in the browser)")
+    s.add_argument("--host", default="127.0.0.1",
+                   help="address to listen on (default 127.0.0.1 = this computer only; 0.0.0.0 = the whole network)")
+    s.add_argument("--http-port", type=int, default=8080, help="TCP port (default 8080; 0 = any free port)")
+    s.add_argument("--password", help="login password (default: a new random one, printed at start)")
+    s.add_argument("--verbose", action="store_true", help="log every HTTP request")
+    s.set_defaults(func=cmd_web)
 
     sub.add_parser("selftest", help="end-to-end test against a simulated ECM (no hardware)").set_defaults(
         func=cmd_selftest)

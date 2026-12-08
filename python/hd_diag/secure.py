@@ -478,3 +478,47 @@ class Identity(_SecureBase):
         if verified:
             return self._say(f"VIN written and verified: {vin}")
         return self._say(f"VIN write sent, but could not be verified on read-back - check the {self.name}: {vin}")
+
+
+# ---- speedometer identity blocks (DID 0x0157 / 0x0158) -----------------------------------------------------------
+ID_BLOCK_DIDS = (0x0157, 0x0158)
+ID_BLOCK_MIN = 12                  # SpdoSpecial::readIdBlocks(): readHexBlock(did, 12, ...)
+ID_BLOCK_MAX = 64                  # CFG_MAX_BLOCK
+
+
+class SpeedoIdBlocks(_SecureBase):
+    """The speedometer's identity / configuration blocks 0157 and 0158 (spdo_special.cpp readIdBlocks /
+    writeIdBlocks): read both so they can be saved, and typed back in after a speedometer pairing."""
+
+    def __init__(self, client, *, accepted: bool = False, clock: Callable[[], float] = time.monotonic):
+        super().__init__(client, "SPEEDO", accepted, clock)
+
+    def read(self) -> tuple[str, str]:
+        self._gate()
+        try:
+            self._ensure_session()
+            blocks = tuple(self._read_retry(did, f"DID 0x{did:04X}", ID_BLOCK_MIN).hex().upper()
+                           for did in ID_BLOCK_DIDS)
+        finally:
+            self._end_session()
+        self._say("Identity blocks read OK")
+        return blocks
+
+    def write(self, blk157: str, blk158: str) -> str:
+        self._gate()
+        data = []
+        for did, text in zip(ID_BLOCK_DIDS, (blk157, blk158)):
+            text = text.strip()
+            block = _hex_bytes(text, len(text) // 2) if text and len(text) % 2 == 0 else None
+            if block is None or len(block) > ID_BLOCK_MAX:
+                raise self._refuse(f"DID 0x{did:04X}: invalid hex data (expected an even number of hex digits)")
+            data.append((did, block))
+        try:
+            self._secured()
+            for did, block in data:
+                self._write(did, block, f"DID 0x{did:04X} write")
+                if self._read_retry(did, f"DID 0x{did:04X}")[:len(block)] != block:
+                    raise self._refuse(f"DID 0x{did:04X}: written, but the read-back does not match")
+        finally:
+            self._end_session()
+        return self._say("DID 0x0157 written and verified / DID 0x0158 written and verified")
