@@ -4,7 +4,10 @@
 CAN bus. A passive "listen only" mode could show that data live, log it, and feed the RealDash phone dashboard -
 without opening a diagnostic session and **without ever transmitting** on those IDs.
 
-**Status:** on hold - needs a 2014+ CAN bike, or a second ESP32 + CAN transceiver acting as a bike simulator.
+**Status:** the laptop app (`python/`) implements the plan below - viewer, decoded signals, CSV record / replay and
+the RealDash bridge, with 0x532 masked - tested against its simulated bike (`hd-diag monitor`, GUI *Bus Monitor*).
+The ESP32 firmware side is still on hold - it needs a 2014+ CAN bike, or a second ESP32 + CAN transceiver acting as a
+bike simulator. Neither has been tried on a real motorcycle yet.
 
 ## What is known
 

@@ -443,3 +443,56 @@ def test_security_disclaimer_declined_writes_nothing(win, monkeypatch):
     page.tpms_rear_input.setText("05-06-07-08")
     page.write_tpms()
     assert "nothing written" in page.status.text() and bcm.dids[0x0189] == bytes.fromhex("11223344")
+
+
+def test_bus_monitor_listens_records_and_bridges(win, tmp_path):
+    import socket
+
+    from hd_diag.broadcast import read_frames
+    page = win.page_widgets["Bus Monitor"]
+    assert not page.listen_btn.isEnabled() and page.replay_btn.isEnabled()      # replay works offline
+    win.connect_adapter("sim")
+    settle(win)
+    win.show_page("Bus Monitor")
+    page.listen_btn.click()
+    assert page.listening and page.stop_btn.isEnabled() and "nothing is transmitted" in page.status.text()
+
+    def ids():
+        return {page.table.item(r, 0).text() for r in range(page.table.rowCount())}
+    wait_for(win, lambda: page.refresh() or {"0x530", "0x542", "0x544", "0x550"} <= ids())
+    wait_for(win, lambda: page.refresh() or "masked" in page.masked.text(), timeout=3)
+    assert "0x532" not in ids() and "side_stand" in page.signal_labels
+
+    path = tmp_path / "bus.csv"
+    page.start_recording(str(path))
+    with socket.socket() as probe:                                              # a free port
+        probe.bind(("127.0.0.1", 0))
+        page.port.setValue(probe.getsockname()[1])
+    page.local_only.setChecked(True)
+    page.bridge_btn.click()
+    assert page.server is not None and page.server.host == "127.0.0.1"
+    sock = socket.create_connection(("127.0.0.1", page.server.port), timeout=2)
+    sock.settimeout(2)
+    head = sock.recv(16)
+    sock.close()
+    assert head[:4] == bytes.fromhex("44332211")
+    wait_for(win, lambda: page.recorder.frames > 20)
+    page.stop_recording()
+    page.bridge_btn.click()
+    assert page.server is None and "Saved" in page.record_state.text()
+    assert "0x532" not in path.read_text() and len(read_frames(path)) > 20
+
+    win.page_widgets["Modules"].run_scan()                                      # diagnostics while listening
+    settle(win)
+    win.disconnect()                                                            # detaches before closing
+    assert not page.listening and "disconnect" in page.status.text()
+
+    page.clear()
+    page.start_replay(str(path))
+    assert page.replaying
+    wait_for(win, lambda: page.refresh() or "0x544" in ids())
+    page.stop()
+    assert not page.replaying
+    xml = tmp_path / "rd.xml"
+    page.save_xml(str(xml))
+    assert "<RealDashCAN" in xml.read_text()

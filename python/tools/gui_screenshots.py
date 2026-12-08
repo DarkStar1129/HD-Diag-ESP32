@@ -96,6 +96,16 @@ def main() -> int:
     live.scroll.verticalScrollBar().setValue(live.scroll.verticalScrollBar().maximum())
     shot("Live Data", "06b-live-data-values")
     live.stop()
+    live.wait_idle()
+    bus = win.page_widgets["Bus Monitor"]
+    win.show_page("Bus Monitor")
+    bus.listen()
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    shot("Bus Monitor", "06c-bus-monitor")
+    bus.stop()
     outputs = win.page_widgets["Output Tests"]
     win.show_page("Output Tests")
     outputs.sim_mode.setCurrentIndex(outputs.sim_mode.findData("engine_off"))

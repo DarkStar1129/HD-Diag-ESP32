@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hd-diag"
-version = "0.6.0"
+version = "0.7.0"
 description = "HD-Diag-ESP32 for a laptop: Harley-Davidson UDS-over-CAN diagnostics in Python"
 readme = "README.md"
 license = "GPL-3.0-or-later"
