@@ -12,6 +12,11 @@
     hd-diag output BCM brake_light --seconds 5        # run one (Ctrl+C returns control at once)
     hd-diag special speedo-cal --speedometer 105 --gps 100   # ECM speedometer calibration: read + suggestion
     hd-diag special afv-reset                         # ECM air-fuel value reset (also tps-reset, clear-adaptations)
+    hd-diag special idle --write 1000                 # ECM idle speed (engine running)
+    hd-diag special cfgbit exhaust_actuator --disable # ECM configuration bit (F1E8, verified)
+    hd-diag config speedo                             # configuration options with their current values
+    hd-diag config speedo odometer_unit Km            # change one (read back and verified)
+    hd-diag config hc right                           # cruise switch on the right grip (both hand controls)
     hd-diag procedure abs_bleed_front                 # guided ABS bleed (step by step, Ctrl+C stops)
 """
 from __future__ import annotations
@@ -34,6 +39,8 @@ from .output_session import OutputRefused, OutputSession, SpeedUnknown
 from .outputs import output_modules, profiles
 from .scan import scan
 from .special import EcmSpecial, SpecialRefused, suggest_speedo_cal
+from . import config as cfg_options
+from .config import ConfigRefused, HandControls, ModuleConfig
 from .connection import ADAPTER_KEYS, open_connection
 from .transport import PyCanTransport, TransportError
 from .uds import SESSION_EXTENDED, UdsClient, UdsError
@@ -387,6 +394,43 @@ def cmd_special(args) -> int:
                           f"{result['suggested']}")
                 if args.write is not None:
                     print(ecm.message)
+            elif args.special_command == "idle":
+                if args.profile is not None:
+                    print(f"using function set {ecm.set_profile(args.profile).name}", file=sys.stderr)
+                current = ecm.read_idle()
+                if args.write is None:
+                    if args.json:
+                        _emit_json({"idle": current})
+                    else:
+                        print(f"Idle speed: {current} rpm")
+                else:
+                    ecm.write_idle(args.write)
+                    print(f"{ecm.message} (was {current} rpm)")
+            elif args.special_command == "cfgbit":
+                if args.profile is not None:
+                    print(f"using function set {ecm.set_profile(args.profile).name}", file=sys.stderr)
+                kinds = ecm.cfg_kinds() if args.key is None else [ecm.cfg_kind(args.key)]
+                rows = []
+                for kind in kinds:
+                    try:
+                        rows.append((kind, ecm.read_cfgbit(kind.key).enabled, ""))
+                    except SpecialRefused as exc:
+                        rows.append((kind, None, str(exc)))
+                if args.enable or args.disable:
+                    if args.key is None:
+                        raise SystemExit("name the configuration bit to change")
+                    print(ecm.write_cfgbit(args.key, args.enable))
+                    if ecm.cfg_backup is not None:
+                        print(f"Previous F1E8 block: {ecm.cfg_backup.hex(' ').upper()}", file=sys.stderr)
+                elif args.json:
+                    _emit_json([{"key": k.key, "name": k.name, "enabled": on, "error": err or None}
+                                for k, on, err in rows])
+                else:
+                    for kind, on, err in rows:
+                        value = err if on is None else "enabled" if on else "disabled"
+                        print(f"  {kind.key:<40} {kind.name:<46} {value}")
+                    if not rows:
+                        print(f"No configuration bits for this calibration (profile {ecm.profile.name})")
             elif args.special_command == "tps-reset":
                 print(ecm.tps_reset())
             elif args.special_command == "clear-adaptations":
@@ -403,6 +447,108 @@ def cmd_special(args) -> int:
                     print(ecm.close())
                     return 130
         except SpecialRefused as exc:
+            print(f"Not done: {exc}", file=sys.stderr)
+            return 2
+    return 0
+
+
+_CONFIG_MODULES = {"bcm": "BCM", "speedo": "SPEEDO", "spdo": "SPEEDO", "radio": "RADIO", "rad": "RADIO"}
+
+
+def _pick_option(options: list[str], choice: str) -> int:
+    """An option by index or by (unambiguous, case-insensitive) text."""
+    if choice.isdigit() and int(choice) < len(options):
+        return int(choice)
+    lowered = choice.lower()
+    exact = [i for i, text in enumerate(options) if text.lower() == lowered]
+    found = exact or [i for i, text in enumerate(options) if lowered in text.lower()]
+    if len(found) != 1:
+        raise SystemExit(f"option '{choice}' {'is ambiguous' if found else 'not found'} - choose one of: "
+                         + "; ".join(f"{i} = {t}" for i, t in enumerate(options)))
+    return found[0]
+
+
+def cmd_config(args) -> int:
+    name = args.module.lower()
+    if name in ("hc", "lhc", "rhc", "handcontrols"):
+        return _config_hand_controls(args)
+    if name not in _CONFIG_MODULES:
+        raise SystemExit(f"no configuration options for {args.module} (bcm, speedo, radio or hc)")
+    with open_client(args) as client, ModuleConfig(client, _CONFIG_MODULES[name]) as cfg:
+        cfg.identify()
+        if args.profile is not None:
+            cfg.set_profile(args.profile)
+        print(f"{cfg.name} {cfg.ident or '(not identified)'}: option set {cfg.profile.name}", file=sys.stderr)
+        try:
+            if args.key is None:
+                rows = []
+                for fn in cfg.profile.functions:
+                    try:
+                        state = cfg.read(fn.key)
+                        rows.append({"key": fn.key, "name": fn.name, "option": state.option, "value": state.text,
+                                     "options": [o.text for o in fn.options]})
+                    except ConfigRefused as exc:
+                        rows.append({"key": fn.key, "name": fn.name, "option": None, "value": None,
+                                     "error": str(exc), "options": [o.text for o in fn.options]})
+                if args.json:
+                    _emit_json(rows)
+                    return 0
+                for row in rows:
+                    print(f"  {row['key']:<26} {row['name']:<40} {row['value'] or row['error']}")
+                print(f"\nChange one with: hd-diag config {args.module} <key> <option>", file=sys.stderr)
+                return 0
+            fn = cfg.function(args.key)
+            before = cfg.read(fn.key)
+            options = [o.text for o in fn.options]
+            if args.option is None:
+                if args.json:
+                    _emit_json({"key": fn.key, "option": before.option, "value": before.text, "byte": before.byte,
+                                "options": options})
+                    return 0
+                print(f"{fn.name}: {before.text}  (byte 0x{before.byte:02X})")
+                print(f"  {fn.desc}")
+                for i, text in enumerate(options):
+                    print(f"  {'*' if i == before.option else ' '} {i} = {text}")
+                if fn.warn:
+                    print(f"  Warning: {fn.warn}")
+                return 0
+            option = _pick_option(options, args.option)
+            confirmed = args.yes
+            if fn.warn and not confirmed:
+                print(f"Warning: {fn.warn}", file=sys.stderr)
+                confirmed = input(f"Set {fn.name} to {options[option]}? [y/N] ").strip().lower() in ("y", "yes")
+                if not confirmed:
+                    print("Nothing written.")
+                    return 2
+            cfg.set(fn.key, option, confirmed=confirmed)
+            print(f"{cfg.message} (was {before.text})")
+        except ConfigRefused as exc:
+            print(f"Not done: {exc}", file=sys.stderr)
+            return 2
+    return 0
+
+
+def _config_hand_controls(args) -> int:
+    with open_client(args) as client:
+        hc = HandControls(client)
+        try:
+            before = hc.read()
+            choice = args.key or args.option
+            if choice is None:
+                if args.json:
+                    _emit_json({"option": before.option, "value": before.text, "lhc": before.lhc_block.hex(),
+                                "rhc": before.rhc_block.hex() if before.rhc_block is not None else None})
+                    return 0
+                print(f"Cruise / push-to-talk: {before.text}")
+                print(f"  LHC F1E8: {before.lhc_block.hex(' ').upper()} (selector byte {before.selector})")
+                print(f"  RHC F1E8: {before.rhc_block.hex(' ').upper() if before.rhc_block else 'read failed'}")
+                print("Change with: hd-diag config hc left | right", file=sys.stderr)
+                return 0
+            option = {"left": 0, "right": 1}.get(choice.lower())
+            if option is None:
+                option = _pick_option(list(cfg_options.HC_OPTIONS), choice)
+            print(f"{hc.set(option)} (was {before.text})")
+        except ConfigRefused as exc:
             print(f"Not done: {exc}", file=sys.stderr)
             return 2
     return 0
@@ -601,16 +747,35 @@ def build_parser() -> argparse.ArgumentParser:
                    help="ABS: start even if no module reports wheel speed (you confirm the bike is stationary)")
     s.set_defaults(func=cmd_output)
 
-    sp = sub.add_parser("special", help="ECM special functions: speedometer calibration, TPS / AFV reset")
+    sp = sub.add_parser("special", help="ECM special functions: speedometer calibration, idle speed, "
+                                        "configuration bits, TPS / AFV reset")
     spc = sp.add_subparsers(dest="special_command", required=True)
     s = spc.add_parser("speedo-cal", help="read the speedometer calibration (and suggest / write a new value)")
     s.add_argument("--speedometer", type=float, help="speed the speedometer showed")
     s.add_argument("--gps", type=float, help="real speed (GPS) at the same time")
     s.add_argument("--write", type=int, help="write this calibration value (500..5000)")
+    s = spc.add_parser("idle", help="read the idle speed (and write a new one - engine running)")
+    s.add_argument("--write", type=int, help="new idle speed in rpm (rounded to 8 rpm)")
+    s.add_argument("--profile", type=int, help="use this function set instead of the automatic choice")
+    s = spc.add_parser("cfgbit", help="ECM configuration bits (F1E8): list them, or enable / disable one")
+    s.add_argument("key", nargs="?", help="configuration bit (lists all when left out)")
+    onoff = s.add_mutually_exclusive_group()
+    onoff.add_argument("--enable", action="store_true")
+    onoff.add_argument("--disable", action="store_true")
+    s.add_argument("--profile", type=int, help="use this function set instead of the automatic choice")
     spc.add_parser("tps-reset", help="TPS reset / throttle relearn (then cycle the ignition)")
     spc.add_parser("afv-reset", help="reset the adaptive air-fuel values (takes ~10 s, keep the ignition on)")
     spc.add_parser("clear-adaptations", help="clear the ECM's adaptations (also clears its trouble codes)")
     sp.set_defaults(func=cmd_special)
+
+    s = sub.add_parser("config", help="configuration options (bcm, speedo, radio, hc): list with current values, "
+                                      "show one, or change one")
+    s.add_argument("module", help="bcm, speedo, radio, or hc (hand controls: cruise / push-to-talk side)")
+    s.add_argument("key", nargs="?", help="option to show or change (hc: left / right)")
+    s.add_argument("option", nargs="?", help="new value: its number or (part of) its text")
+    s.add_argument("--profile", type=int, help="radio: use this option set instead of the automatic choice")
+    s.add_argument("--yes", action="store_true", help="options with a warning: don't ask")
+    s.set_defaults(func=cmd_config)
 
     s = sub.add_parser("procedure", help="guided ABS procedures (bleed, complete installation) - lists them "
                                          "without an id")

@@ -184,3 +184,30 @@ def test_cfgbit_backup_verify_restore(bike_client, bike):
     assert "restored and verified" in s.restore_cfg() and ecm_mod.dids[0xF1E8] == before
     with pytest.raises(SpecialRefused, match="Not available"):
         s.write_cfgbit("cruise_control_speedo", True)
+
+
+def test_cli(monkeypatch, capsys):
+    import json
+
+    from hd_diag.cli import main
+    assert main(["--json", "config", "speedo"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert {r["key"]: r["value"] for r in rows}["odometer_unit"] == "mile"
+    assert main(["config", "speedo", "odometer_unit", "Km"]) == 0
+    assert "Odometer unit set to Km (was mile)" in capsys.readouterr().out
+    assert main(["config", "radio", "navigation"]) == 0
+    assert "* 0 = Enabled" in capsys.readouterr().out
+    monkeypatch.setattr("builtins.input", lambda _text="": "n")
+    assert main(["config", "bcm", "remote_immobilization", "installed"]) == 2      # warned: asked, declined
+    captured = capsys.readouterr()
+    assert "Nothing written" in captured.out and "DO NOT SELECT INSTALLED" in captured.err
+    with pytest.raises(SystemExit, match="ambiguous"):
+        main(["config", "bcm", "headlamp", "a"])
+    assert main(["config", "hc", "right"]) == 0
+    assert "written to both hand controls" in capsys.readouterr().out
+    assert main(["special", "cfgbit"]) == 0
+    assert "side_stand_switch" in capsys.readouterr().out
+    assert main(["--sim-mode", "idle", "special", "idle", "--profile", "0", "--write", "1100"]) == 0
+    assert "Idle speed set to 1104 rpm" in capsys.readouterr().out
+    assert main(["--sim-mode", "engine_off", "special", "idle", "--profile", "0", "--write", "1100"]) == 2
+    assert "only with engine running" in capsys.readouterr().err

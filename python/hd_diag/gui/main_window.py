@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QListWi
 from .. import __version__
 from ..connection import Connection, open_connection
 from . import pages, theme
+from .config_page import ConfigurationPage
 from .live_page import LiveDataPage
 from .outputs_page import OutputsPage
 from .special_page import SpecialFunctionsPage
@@ -29,6 +30,7 @@ class MainWindow(QMainWindow):
         ("Live Data", LiveDataPage),
         ("Output Tests", OutputsPage),
         ("Special Functions", SpecialFunctionsPage),
+        ("Configuration", ConfigurationPage),
         ("Security & Key Fobs", pages.SecurityPage),
         ("Settings", pages.SettingsPage),
     ]

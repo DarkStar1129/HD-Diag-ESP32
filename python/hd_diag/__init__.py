@@ -13,4 +13,4 @@ Layers (see python/README.md):
     hd_diag.sim        - simulated modules on a virtual CAN bus, for development and tests without a bike
 """
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"

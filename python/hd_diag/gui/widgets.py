@@ -72,8 +72,9 @@ class Card(QFrame):
         self.body = QVBoxLayout(self)
         self.body.setContentsMargins(18, 14, 18, 16)
         self.body.setSpacing(10)
+        self.title_label = label(title, "h2")
         if title:
-            self.body.addWidget(label(title, "h2"))
+            self.body.addWidget(self.title_label)
 
 
 def page_header(title: str, subtitle: str = "", badge: str = "") -> QWidget:

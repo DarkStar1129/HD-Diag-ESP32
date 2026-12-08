@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of HD-Diag-ESP32 (based on ESP32-HD by Henzulea Daniel) - see LICENSE.
-"""Special Functions page: ECM speedometer calibration, TPS reset, AFV reset, clear adaptations, and the guided ABS
-procedures (front / rear bleed, complete installation) in a step-by-step dialog with live brake-pressure gates.
+"""Special Functions page: ECM speedometer calibration, idle speed, configuration bits, TPS reset, AFV reset, clear
+adaptations, and the guided ABS procedures (front / rear bleed, complete installation) in a step-by-step dialog with
+live brake-pressure gates.
 
 Every function runs at once when its button is pressed; each one returns the module to its default session when it
 finishes. The procedure dialog follows the ESP32 tool's popup: Continue / Yes / No per step, press / release steps
@@ -13,7 +14,7 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QThreadPool, QTimer
-from PySide6.QtWidgets import (QDialog, QGridLayout, QHBoxLayout, QProgressBar, QPushButton, QSpinBox, QVBoxLayout,
+from PySide6.QtWidgets import (QComboBox, QDialog, QGridLayout, QHBoxLayout, QProgressBar, QPushButton, QSpinBox, QVBoxLayout,
                                QWidget)
 
 from .. import procedure as procedures
@@ -45,8 +46,8 @@ def _busy_message(prompt: str) -> str:
 
 class SpecialFunctionsPage(Page):
     title = "Special Functions"
-    subtitle = ("Service routines: ECM speedometer calibration, TPS / air-fuel value resets, and the guided ABS bleed "
-                "with live brake-pressure feedback.")
+    subtitle = ("Service routines: ECM speedometer calibration, idle speed, engine configuration, TPS / air-fuel "
+                "value resets, and the guided ABS bleed with live brake-pressure feedback.")
     needs_connection = True
 
     def __init__(self, win):
@@ -95,6 +96,47 @@ class SpecialFunctionsPage(Page):
         grid.addWidget(self.speedo_hint, 3, 0, 1, 4)
         speedo.body.addLayout(grid)
         self.content.addWidget(speedo)
+
+        idle = Card("Idle speed")
+        idle.body.addWidget(label("Changes the engine's target idle speed (592..2000 rpm, in steps of 8). Only with the "
+                                  "engine running and warm.", "muted", wrap=True))
+        row = QHBoxLayout()
+        self.idle_value = label("Current idle: not read", "h2")
+        row.addWidget(self.idle_value, 1)
+        self.idle_read_btn = button("Read")
+        self.idle_read_btn.clicked.connect(self.read_idle)
+        row.addWidget(self.idle_read_btn)
+        self.idle_new = self._spin(592, 2000, 1000)
+        self.idle_new.setSingleStep(8)
+        self.idle_new.setSuffix(" rpm")
+        row.addWidget(self.idle_new)
+        self.idle_write_btn = button("Write", "primary", "Write the new idle speed (engine running) and read it back")
+        self.idle_write_btn.clicked.connect(self.write_idle)
+        row.addWidget(self.idle_write_btn)
+        idle.body.addLayout(row)
+        self.content.addWidget(idle)
+
+        self.cfg_card = Card("Engine configuration")
+        self.cfg_card.body.addWidget(label(
+            "Fitted equipment the ECM is told about (exhaust actuator, compression release, side stand switch...). "
+            "The whole configuration block is saved before the first change, every change is read back and "
+            "verified, and Restore original puts the saved block back. Cycle the ignition to apply.", "muted",
+            wrap=True))
+        self.cfg_grid = QGridLayout()
+        self.cfg_grid.setHorizontalSpacing(14)
+        self.cfg_grid.setColumnStretch(0, 1)
+        self.cfg_card.body.addLayout(self.cfg_grid)
+        self.cfg_rows: dict[str, tuple] = {}
+        row = QHBoxLayout()
+        self.cfg_read_btn = button("Read all", tooltip="Read the configuration block")
+        self.cfg_read_btn.clicked.connect(self.read_cfg)
+        row.addWidget(self.cfg_read_btn)
+        self.cfg_restore_btn = button("Restore original", tooltip="Write back the block saved before the first change")
+        self.cfg_restore_btn.clicked.connect(self.restore_cfg)
+        row.addWidget(self.cfg_restore_btn)
+        row.addStretch(1)
+        self.cfg_card.body.addLayout(row)
+        self.content.addWidget(self.cfg_card)
 
         resets = Card("Resets")
         self.reset_buttons: dict[str, QPushButton] = {}
@@ -150,6 +192,12 @@ class SpecialFunctionsPage(Page):
         has = (lambda t: self.ecm is not None and self.ecm.profile.first(t) is not None)
         for btn in (self.speedo_read_btn, self.speedo_write_btn):
             btn.setEnabled(free and has("speedo"))
+        for btn in (self.idle_read_btn, self.idle_write_btn):
+            btn.setEnabled(free and has("idle"))
+        self.cfg_read_btn.setEnabled(free and bool(self.cfg_rows))
+        self.cfg_restore_btn.setEnabled(free and self.ecm is not None and self.ecm.cfg_backup is not None)
+        for _, _, combo, apply_btn in self.cfg_rows.values():
+            apply_btn.setEnabled(free and combo.isEnabled())
         self.reset_buttons["tps"].setEnabled(free and self.ecm is not None)
         self.reset_buttons["adapt"].setEnabled(free and self.ecm is not None)
         self.reset_buttons["afv"].setEnabled(free and has("reset"))
@@ -185,6 +233,7 @@ class SpecialFunctionsPage(Page):
             self.ecm_status.setText(f"Calibration {ecm.ident or '(not read)'}  ·  function set {profile.name}"
                                     + ("" if reset else "  ·  no AFV reset for this calibration"))
             self.win.log(f"ECM {ecm.ident or '(no calibration ID)'}: {ecm.message}", "ok")
+            self._build_cfg_rows()
             self.update_state(self.win.conn is not None, self.win.busy or self.win.streaming is not None)
             if profile.first("speedo"):
                 self.read_speedo()
@@ -229,6 +278,122 @@ class SpecialFunctionsPage(Page):
             self.win.log(ecm.message, "ok")
 
         self._ecm_task("Writing the speedometer calibration", lambda: ecm.write_speedo_cal(value), done)
+
+    # ---- idle speed / configuration bits -----------------------------------------------------------------------
+    def _refresh(self) -> None:
+        self.update_state(self.win.conn is not None, self.win.busy or self.win.streaming is not None)
+
+    def read_idle(self) -> None:
+        ecm = self.ecm
+        if ecm is None:
+            return
+
+        def done(value):
+            self.idle_value.setText(f"Current idle: {value} rpm")
+            self.idle_new.setValue(value)
+            self.win.log(ecm.message, "ok")
+        self._ecm_task("Reading the idle speed", ecm.read_idle, done)
+
+    def write_idle(self) -> None:
+        ecm, value = self.ecm, self.idle_new.value()
+        if ecm is None:
+            return
+
+        def done(reported):
+            if reported is not None:
+                self.idle_value.setText(f"Current idle: {reported} rpm")
+            self._report(ecm.message)
+        self._ecm_task("Writing the idle speed", lambda: ecm.write_idle(value), done)
+
+    def _build_cfg_rows(self) -> None:
+        while self.cfg_grid.count():
+            widget = self.cfg_grid.takeAt(0).widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
+        self.cfg_rows = {}
+        kinds = self.ecm.cfg_kinds() if self.ecm is not None else []
+        if not kinds:
+            self.cfg_grid.addWidget(label("No configuration bits for this calibration.", "muted"), 0, 0)
+            return
+        for r, kind in enumerate(kinds):
+            title = label(f"<b>{kind.name}</b>")
+            title.setToolTip(kind.desc + (f"\n\n{kind.note}" if kind.note else ""))
+            state = label("not read", "muted")
+            combo = QComboBox()
+            combo.addItems(["Disabled", "Enabled"])
+            combo.setEnabled(False)
+            apply_btn = button("Apply", "primary", "Write, read back and verify (cycle the ignition to apply)")
+            apply_btn.clicked.connect(lambda _=False, k=kind.key: self.write_cfgbit(k))
+            for col, widget in enumerate((title, state, combo, apply_btn)):
+                self.cfg_grid.addWidget(widget, r, col)
+            self.cfg_rows[kind.key] = (title, state, combo, apply_btn)
+
+    def _show_cfg(self, states: dict) -> None:
+        for key, st in states.items():
+            _, state, combo, _ = self.cfg_rows[key]
+            if isinstance(st, SpecialRefused):
+                state.setText(f"<span style='color:{theme.MUTED}'>not available</span>")
+                state.setToolTip(str(st))
+                continue
+            color = theme.WARN if st.changed else theme.TEXT
+            state.setText(f"<span style='color:{color}'>{'Enabled' if st.enabled else 'Disabled'}</span>"
+                          + (" (changed)" if st.changed else ""))
+            combo.setCurrentIndex(1 if st.enabled else 0)
+            combo.setEnabled(True)
+
+    def _read_states(self, ecm: EcmSpecial) -> dict:
+        states = {}
+        for key in self.cfg_rows:
+            try:
+                states[key] = ecm.read_cfgbit(key)
+            except SpecialRefused as exc:
+                states[key] = exc
+        return states
+
+    def read_cfg(self) -> None:
+        ecm = self.ecm
+        if ecm is None:
+            return
+
+        def done(states):
+            self._show_cfg(states)
+            self.win.log(f"ECM configuration read ({len(states)} items)", "ok")
+            self._refresh()
+        self._ecm_task("Reading the ECM configuration", lambda: self._read_states(ecm), done)
+
+    def write_cfgbit(self, key: str) -> None:
+        ecm = self.ecm
+        if ecm is None:
+            return
+        enable = self.cfg_rows[key][2].currentIndex() == 1
+
+        def run():
+            message = ecm.write_cfgbit(key, enable)
+            return message, self._read_states(ecm)
+
+        def done(result):
+            message, states = result
+            self._show_cfg(states)
+            self._report(message)
+            self._refresh()
+        self._ecm_task("Writing the ECM configuration", run, done)
+
+    def restore_cfg(self) -> None:
+        ecm = self.ecm
+        if ecm is None:
+            return
+
+        def run():
+            message = ecm.restore_cfg()
+            return message, self._read_states(ecm)
+
+        def done(result):
+            message, states = result
+            self._show_cfg(states)
+            self._report(message)
+        self._ecm_task("Restoring the ECM configuration", run, done)
 
     def _report(self, message: str) -> None:
         self.ecm_status.setText(message)

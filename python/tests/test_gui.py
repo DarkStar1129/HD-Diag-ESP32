@@ -299,3 +299,70 @@ def test_special_functions_page(win, monkeypatch):
     assert abs_.dids[0x0151] == b"\x00"
     dialog.button_widgets["ok"].click()
     wait_for(win, lambda: page.dialog is None and win.streaming is None)
+
+
+def test_engine_configuration_card(win):
+    page = win.page_widgets["Special Functions"]
+    win.connect_adapter("sim")
+    settle(win)
+    win.show_page("Special Functions")
+    page.ecm_btn.click()
+    wait_for(win, lambda: page.cfg_rows and not win.busy and page.cfg_read_btn.isEnabled())
+    assert not page.idle_read_btn.isEnabled()                        # the simulated calibration has no idle function
+    page.cfg_read_btn.click()
+    wait_for(win, lambda: not win.busy and "Disabled" in page.cfg_rows["side_stand_switch"][1].text())
+    ecm = win.conn.sim_modules["ECM"]
+    before = ecm.dids[0xF1E8]
+    _, state, combo, apply_btn = page.cfg_rows["side_stand_switch"]
+    combo.setCurrentIndex(1)
+    apply_btn.click()
+    wait_for(win, lambda: not win.busy and "(changed)" in state.text())
+    assert ecm.dids[0xF1E8][5] & 0x01 and "verified" in page.ecm_status.text()
+    assert page.cfg_restore_btn.isEnabled()
+    page.cfg_restore_btn.click()
+    wait_for(win, lambda: not win.busy and "restored" in page.ecm_status.text())
+    assert ecm.dids[0xF1E8] == before and ecm.session == 0x01
+
+
+def test_configuration_page(win, monkeypatch):
+    page = win.page_widgets["Configuration"]
+    assert not page.read_btn.isEnabled()
+    win.connect_adapter("sim")
+    settle(win)
+    win.show_page("Configuration")
+    assert [page.module_combo.itemData(i) for i in range(page.module_combo.count())] == ["BCM", "SPEEDO", "RADIO", "HC"]
+    page.read_btn.click()
+    wait_for(win, lambda: not win.busy and "options read" in page.status.text())
+    assert "19 of 19 options read" in page.status.text()
+    row = page.rows["sidecar"]
+    assert "Not Installed" in row.value.text() and row.apply_btn.isEnabled()
+    row.combo.setCurrentIndex(1)
+    row.apply_btn.click()
+    wait_for(win, lambda: not win.busy and "(changed)" in row.value.text())
+    bcm = win.conn.sim_modules["BCM"]
+    assert bcm.dids[0x0131] == b"\x01" and bcm.session == 0x01
+    row.restore_btn.click()
+    wait_for(win, lambda: not win.busy and "restored" in page.status.text())
+    assert bcm.dids[0x0131] == b"\x00"
+
+    asked = []
+    monkeypatch.setattr(page, "confirm_warning", lambda *a: asked.append(a) or False)
+    warned = page.rows["remote_immobilization"]
+    warned.combo.setCurrentIndex(1)
+    warned.apply_btn.click()
+    assert asked and "nothing written" in page.status.text() and bcm.dids[0x013A] == b"\x00"
+
+    page.module_combo.setCurrentIndex(2)                                # radio: option set by part number
+    assert page.profile_combo.isVisibleTo(page)
+    page.read_btn.click()
+    wait_for(win, lambda: not win.busy and "options read" in page.status.text())
+    assert "Boom!Box GTS" in page.status.text() and "navigation" in page.rows
+
+    page.module_combo.setCurrentIndex(3)                                # hand controls
+    page.read_btn.click()
+    wait_for(win, lambda: not win.busy and "LHC F1E8" in page.status.text())
+    hc = page.rows["hc_cruise"]
+    hc.combo.setCurrentIndex(1)
+    hc.apply_btn.click()
+    wait_for(win, lambda: not win.busy and "both hand controls" in page.status.text())
+    assert win.conn.sim_modules["RHC"].dids[0xF1E8][5] == 0x49 and "RIGHT" in hc.value.text()
