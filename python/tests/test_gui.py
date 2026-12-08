@@ -117,14 +117,11 @@ def test_one_task_at_a_time(win):
     settle(win)
 
 
-def test_offline_lookup_and_placeholders(win):
+def test_offline_lookup(win):
     dtc = win.page_widgets["Trouble Codes"]
     dtc.lookup_input.setText("p0608")
     dtc.lookup()
     assert "VSS Control Module Fail" in dtc.lookup_result.text()
-    assert win.page_widgets["Security & Key Fobs"].badge == "PLACEHOLDER"
-    security_labels = win.page_widgets["Security & Key Fobs"].findChildren(QLabel)
-    assert any("legally own" in lab.text() for lab in security_labels)   # the Phase 5 disclaimer is shown
 
 
 def wait_for(win, condition, timeout=10.0):
@@ -366,3 +363,83 @@ def test_configuration_page(win, monkeypatch):
     hc.apply_btn.click()
     wait_for(win, lambda: not win.busy and "both hand controls" in page.status.text())
     assert win.conn.sim_modules["RHC"].dids[0xF1E8][5] == 0x49 and "RIGHT" in hc.value.text()
+
+
+def test_security_page_locked_until_accepted(win):
+    page = win.page_widgets["Security & Key Fobs"]
+    win.connect_adapter("sim")
+    settle(win)
+    win.show_page("Security & Key Fobs")
+    assert any("legally own" in lab.text() for lab in page.findChildren(QLabel))   # the disclaimer is shown
+    assert not page.accepted and not page.body.isEnabled()
+    assert all(not btn.isEnabled() for btn in page.sec_buttons)                     # locked even when connected
+    page.accept_btn.click()
+    assert page.accepted and page.body.isEnabled() and not page.accept_btn.isEnabled()
+    assert all(btn.isEnabled() for btn in page.sec_buttons)
+
+
+def test_security_page_functions(win, monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda _s: None)
+    page = win.page_widgets["Security & Key Fobs"]
+    win.connect_adapter("sim")
+    settle(win)
+    win.show_page("Security & Key Fobs")
+    page.accept_btn.click()
+    monkeypatch.setattr(page, "_confirm", lambda *a: True)
+    bcm = win.conn.sim_modules["BCM"]
+
+    page.read_pin()
+    wait_for(win, lambda: not win.busy and "Current PIN: 12345" in page.pin_value.text())
+    page.pin_input.setText("97531")
+    page.write_pin()
+    wait_for(win, lambda: not win.busy and "Current PIN: 97531" in page.pin_value.text())
+    assert bcm.dids[0x0141] == bytes([9, 7, 5, 3, 1, 0])
+
+    page.read_fobs()
+    wait_for(win, lambda: not win.busy and "0102030405060708090A0B0C" in page.fob_labels[1].text())
+    assert page.fob_labels[2].text() == "slot 2: (empty)"
+    page.fob_slot.setCurrentIndex(1)                                    # slot 2
+    page.fob_input.setText("AA-BB-CC-DD-EE-FF-00-11-22-33-44-55")
+    page.program_fob()
+    wait_for(win, lambda: not win.busy and "AABBCCDDEEFF001122334455" in page.fob_labels[2].text())
+    assert bcm.dids[0x0173] == bytes.fromhex("AABBCCDDEEFF001122334455")
+
+    page.read_auto_arm()
+    wait_for(win, lambda: not win.busy and "disabled" in page.auto_value.text())
+    page.set_auto_arm(True)
+    wait_for(win, lambda: not win.busy and "enabled" in page.auto_value.text())
+    assert bcm.dids[0x0138][0] & 0x02
+
+    page.read_tpms()
+    wait_for(win, lambda: not win.busy and "11-22-33-44" in page.tpms_front.text())
+    assert "0x03" in page.tpms_status.text() and "55-66-77-88" in page.tpms_rear.text()
+    page.tpms_front_input.setText("01-02-03-04")
+    page.tpms_rear_input.setText("05-06-07-08")
+    page.write_tpms()
+    wait_for(win, lambda: not win.busy and "01-02-03-04" in page.tpms_front.text())
+    assert bcm.dids[0x0189] == bytes.fromhex("01020304") and bcm.dids[0x018A] == bytes.fromhex("05060708")
+
+    page.run_pairing()
+    wait_for(win, lambda: not win.busy and "attempt a normal start" in page.status.text())
+
+    page.vin_module.setCurrentIndex(0)                                  # ABS
+    page.read_vin()
+    wait_for(win, lambda: not win.busy and "1HD1KEL10FB600000" in page.vin_value.text())
+    page.vin_input.setText("1HD1KEL10FB600009")
+    page.write_vin()
+    wait_for(win, lambda: not win.busy and "verified" in page.status.text())
+    assert win.conn.sim_modules["ABS"].dids[0xF1EF] == b"1HD1KEL10FB600009"
+
+
+def test_security_disclaimer_declined_writes_nothing(win, monkeypatch):
+    page = win.page_widgets["Security & Key Fobs"]
+    win.connect_adapter("sim")
+    settle(win)
+    win.show_page("Security & Key Fobs")
+    page.accept_btn.click()
+    monkeypatch.setattr(page, "_confirm", lambda *a: False)             # operator cancels the write dialog
+    bcm = win.conn.sim_modules["BCM"]
+    page.tpms_front_input.setText("01-02-03-04")
+    page.tpms_rear_input.setText("05-06-07-08")
+    page.write_tpms()
+    assert "nothing written" in page.status.text() and bcm.dids[0x0189] == bytes.fromhex("11223344")

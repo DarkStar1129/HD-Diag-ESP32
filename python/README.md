@@ -43,6 +43,8 @@ hd-diag special cfgbit side_stand_switch --enable   # ECM configuration bit (lis
 hd-diag config bcm               # configuration options with current values (also: speedo, radio, hc)
 hd-diag config speedo odometer_unit Km   # change one (read back and verified)
 hd-diag config hc right          # cruise switch on the right grip, push-to-talk on the left
+hd-diag security pin --accept    # anti-theft PIN (disclaimer accepted up front; also: fob, auto-arm, tpms, pair, vin)
+hd-diag security vin abs 1HD1KEL10FB600000   # write a module's VIN (asks for the disclaimer)
 hd-diag procedure abs_bleed_front        # guided ABS bleed, step by step (the simulated bike works the brake)
 hd-diag selftest                 # quick end-to-end check
 cd python && python -m pytest    # the test suite
@@ -69,11 +71,10 @@ Pick **Simulated bike** on the Connection page to try it without hardware.
 | ![Live data](docs/screenshots/06-live-data.png) Live data: main values as tiles, several modules at once | ![Live data values](docs/screenshots/06b-live-data-values.png) Charts of chosen values (double-click a value) and the full list |
 | ![Output tests](docs/screenshots/07-output-tests.png) Output tests: the module's own test set, live state and time limits | ![Special functions](docs/screenshots/08-special-functions.png) Speedometer calibration with a suggested value, TPS / AFV reset |
 | ![ABS bleed](docs/screenshots/09-abs-bleed.png) Guided ABS bleed: live brake pressure and the pump-pulse count | ![Engine configuration](docs/screenshots/08b-engine-configuration.png) Idle speed and engine configuration bits (saved, verified, restorable) |
-| ![Configuration](docs/screenshots/09b-configuration.png) Configuration options of the BCM, cluster, radio and hand controls | |
+| ![Configuration](docs/screenshots/09b-configuration.png) Configuration options of the BCM, cluster, radio and hand controls | ![Security & Key Fobs](docs/screenshots/10-security.png) Security & Key Fobs: anti-theft PIN, fobs, auto-arm, TPMS, VIN - behind the disclaimer |
 
 Working now: **Connection, Modules, ECU Info, Trouble Codes, Live Data, Output Tests, Special Functions,
-Configuration, Settings**.
-**Security & Key Fobs** is a placeholder marked *soon* (Phase 5). Every bike operation runs in the background (the
+Configuration, Security & Key Fobs, Settings**. Every bike operation runs in the background (the
 window never freezes), one at a time, and is listed in the Activity log. While live data, output tests or a guided
 procedure run, other bike operations wait. Screenshots come from `tools/gui_screenshots.py`, which drives the app
 against the simulated bike.
@@ -123,7 +124,29 @@ exactly as in the firmware (or by hand when the database has no rule for it). Th
   if it does not match, the previous block is written back. *Restore original* writes the saved block. Cycle the
   ignition to apply.
 
-Security-module pairing comes with the anti-theft functions (Phase 5).
+## Security & Key Fobs
+
+The **Security & Key Fobs** page (and `hd-diag security`) ports the firmware's theft-protection and identity
+functions. They act on the bike's security and identity, so the whole page is locked behind a disclaimer that must
+be accepted first - *"Only use this on a motorcycle you legally own or have the owner's direct consent to work on.
+By clicking Accept you take full legal responsibility for its use."* (the command line asks for `--accept`, or
+prompts). Each function opens the extended session, unlocks with the module's seed/key, reads every write back and
+writes the old value back on a mismatch, and returns the module to its default session.
+
+* **Anti-theft PIN (BCM DID 0x0141)** - read the 5-digit PIN, or write a new one (each digit 1-9); *Restore* puts
+  back the value first read this session. The PIN only ever comes from this secured read - the broadcast "Pin Code"
+  frame (0x532) is never decoded or shown.
+* **Key fobs** - assign and RF-activate a fob to slot 1 or 2 (a spare, or a replacement on a used bike). The serial
+  is written and the activation routine run; hold the fob within antenna range through activation.
+* **Auto-arm (BCM DID 0x0138)** - arm the security system automatically a short time after the ignition is off.
+* **TPMS sensor IDs** - read the status and the assigned front/rear sensor IDs, or write new IDs after fitting
+  replacement sensors (asks first).
+* **ECM / security-module pairing** - the password-learn sequence after replacing the ECM or security module
+  (clear codes, extended session, security access, settle, default session). Afterwards, try a normal start once.
+* **VIN (identity)** - read or write a module's stored 17-character VIN (ABS, cluster, radio or ECM) after a module
+  swap, so its identity matches the bike (asks first).
+
+All of the simulator's values here are synthetic (made up, not from any real motorcycle).
 
 ## Configuration options
 
@@ -216,11 +239,11 @@ SCM's 7D0/7D8 IDs, and how the adapter reports "response pending").
 | **0. Foundation** - done | Package layout, table generator, transport interface + python-can/ISO-TP transport, UDS client, simulated ECM, tests and CI | Virtual CAN bus, CI |
 | **1. Read-only diagnostics** - done (simulator) | CLI: adapter check, scan modules, VIN / ECU information, read and clear DTCs, DTC lookup. CANable and OBDLink EX transports. Simulated ECM, ABS, BCM, speedometer, security module | Simulator + emulated OBDLink; a real bike still to come |
 | **2. Live data** - done (simulator) | ECM / ABS / BCM / generic live-data decoding, `hd-diag live` terminal view, GUI page with tiles, charts and the full list, CSV recording, metric or imperial | Simulator, firmware parity tests; a real bike still to come |
-| **GUI** - done (simulator) | Desktop app with every finished phase; a placeholder for security | Simulator, headless GUI tests |
+| **GUI** - done (simulator) | Desktop app with every finished phase | Simulator, headless GUI tests |
 | **3. Web UI** | Optional: serve the existing ESP32 web UI from the laptop (same `/api/...` endpoints), e.g. for a phone or tablet | Simulator in a browser |
 | **4. Outputs and special functions** - done (simulator) | Output tests with every firmware safety rule (engine / battery / wheel-speed interlocks, "speed unknown" confirmation, 4 s operator deadman, time limits, cleanup on exit / Ctrl+C / crash); speedometer calibration, TPS / AFV reset, clear adaptations; guided ABS bleed and ABS complete installation | Simulator incl. fault cases; a real bike still to come |
 | **4b. Configuration** - done (simulator) | ECM option bits (EITMS, ACR, fans, cruise...) with backup, verify and restore; idle-speed adjustment; BCM, instrument-cluster and radio options; cruise / push-to-talk side | Simulator incl. verification failures; a real bike still to come |
-| **5. Security** | BCM PIN read; **key fob programming** - e.g. adding a spare fob or replacing a lost one on a used bike. Before any PIN or fob function the app shows a disclaimer that must be accepted: *"Only use this on a motorcycle you legally own or have the owner's direct consent to work on. By clicking Accept you take full legal responsibility for its use."* | Simulator; a real bike before relying on it |
+| **5. Security** - done (simulator) | Anti-theft PIN read/write, **key fob programming** (a spare, or replacing a lost one on a used bike), auto-arm, TPMS sensor IDs, ECM / security-module pairing, VIN (identity) writes. The whole page is locked behind a disclaimer that must be accepted: *"Only use this on a motorcycle you legally own or have the owner's direct consent to work on. By clicking Accept you take full legal responsibility for its use."* | Simulator; a real bike before relying on it |
 | **6. Live bike data** | Raw broadcast-frame viewer and logger, RealDash bridge (see `docs/research/live-bike-data.md`) | CANable on a bike |
 | **7. J1850 (older bikes)** | Via an STN adapter if it supports J1850 VPW (see `docs/research/j1850-older-bikes.md`) | Older bike |
 | **Bench rig** | The simulator on a real CAN bus through the CANable, wired to an ESP32 board - tests the ESP32 firmware without a bike | CANable + ESP32 + transceiver |

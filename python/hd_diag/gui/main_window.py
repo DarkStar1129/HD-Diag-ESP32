@@ -17,6 +17,7 @@ from . import pages, theme
 from .config_page import ConfigurationPage
 from .live_page import LiveDataPage
 from .outputs_page import OutputsPage
+from .security_page import SecurityPage
 from .special_page import SpecialFunctionsPage
 from .widgets import run_in_background
 
@@ -31,7 +32,7 @@ class MainWindow(QMainWindow):
         ("Output Tests", OutputsPage),
         ("Special Functions", SpecialFunctionsPage),
         ("Configuration", ConfigurationPage),
-        ("Security & Key Fobs", pages.SecurityPage),
+        ("Security & Key Fobs", SecurityPage),
         ("Settings", pages.SettingsPage),
     ]
 
@@ -66,9 +67,6 @@ class MainWindow(QMainWindow):
             self.page_widgets[name] = page
             self.stack.addWidget(page)
             item = QListWidgetItem(name)
-            if name == "Security & Key Fobs":
-                item.setToolTip("Placeholder - coming in a later phase")
-                item.setText(f"{name}  ·  soon")
             self.nav.addItem(item)
         self.nav.currentRowChanged.connect(self._show_page)
 

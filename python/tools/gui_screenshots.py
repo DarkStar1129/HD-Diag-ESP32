@@ -171,7 +171,16 @@ def main() -> int:
     wait(10, lambda: not win.busy and "set to" in config.status.text())
     shot("Configuration", "09b-configuration")
 
-    shot("Security & Key Fobs", "10-security-placeholder")
+    security = win.page_widgets["Security & Key Fobs"]
+    win.show_page("Security & Key Fobs")
+    security.accept_btn.click()
+    security.read_pin()
+    wait(10, lambda: not win.busy and "Current PIN" in security.pin_value.text())
+    security.read_fobs()
+    wait(10, lambda: not win.busy and "slot 1:" in security.fob_labels[1].text())
+    security.read_auto_arm()
+    wait(10, lambda: not win.busy and "Auto-arm" in security.auto_value.text())
+    shot("Security & Key Fobs", "10-security")
     shot("Settings", "11-settings")
     win.disconnect()
     win.close()
