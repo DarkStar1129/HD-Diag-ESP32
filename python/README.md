@@ -45,6 +45,10 @@ hd-diag config speedo odometer_unit Km   # change one (read back and verified)
 hd-diag config hc right          # cruise switch on the right grip, push-to-talk on the left
 hd-diag security pin --accept    # anti-theft PIN (disclaimer accepted up front; also: fob, auto-arm, tpms, pair, vin)
 hd-diag security vin abs 1HD1KEL10FB600000   # write a module's VIN (asks for the disclaimer)
+hd-diag monitor                  # broadcast frames on the bus - listen only (Ctrl+C stops)
+hd-diag monitor --csv bus.csv --realdash   # ...record them and feed the RealDash app (TCP port 35000)
+hd-diag monitor --replay bus.csv # play a recording back - no adapter needed
+hd-diag realdash-xml hd.xml      # RealDash channel description for the decoded signals
 hd-diag procedure abs_bleed_front        # guided ABS bleed, step by step (the simulated bike works the brake)
 hd-diag selftest                 # quick end-to-end check
 cd python && python -m pytest    # the test suite
@@ -69,12 +73,13 @@ Pick **Simulated bike** on the Connection page to try it without hardware.
 | ![Modules](docs/screenshots/03-modules-scan.png) Module scan with trouble-code counts; double-click a module for its ECU information | ![ECU Info](docs/screenshots/04-ecu-info.png) ECU information and the decoded VIN |
 | ![Trouble codes](docs/screenshots/05-trouble-codes.png) Read / clear trouble codes (clearing asks first), offline lookup | ![Connection](docs/screenshots/02-connection-connected.png) Adapter choice and connection |
 | ![Live data](docs/screenshots/06-live-data.png) Live data: main values as tiles, several modules at once | ![Live data values](docs/screenshots/06b-live-data-values.png) Charts of chosen values (double-click a value) and the full list |
+| ![Bus monitor](docs/screenshots/06c-bus-monitor.png) Bus Monitor: broadcast frames, listen only - rates, changed bytes, 0x532 masked | |
 | ![Output tests](docs/screenshots/07-output-tests.png) Output tests: the module's own test set, live state and time limits | ![Special functions](docs/screenshots/08-special-functions.png) Speedometer calibration with a suggested value, TPS / AFV reset |
 | ![ABS bleed](docs/screenshots/09-abs-bleed.png) Guided ABS bleed: live brake pressure and the pump-pulse count | ![Engine configuration](docs/screenshots/08b-engine-configuration.png) Idle speed and engine configuration bits (saved, verified, restorable) |
 | ![Configuration](docs/screenshots/09b-configuration.png) Configuration options of the BCM, cluster, radio and hand controls | ![Security & Key Fobs](docs/screenshots/10-security.png) Security & Key Fobs: anti-theft PIN, fobs, auto-arm, TPMS, VIN - behind the disclaimer |
 
-Working now: **Connection, Modules, ECU Info, Trouble Codes, Live Data, Output Tests, Special Functions,
-Configuration, Security & Key Fobs, Settings**. Every bike operation runs in the background (the
+Working now: **Connection, Modules, ECU Info, Trouble Codes, Live Data, Bus Monitor, Output Tests, Special
+Functions, Configuration, Security & Key Fobs, Settings**. Every bike operation runs in the background (the
 window never freezes), one at a time, and is listed in the Activity log. While live data, output tests or a guided
 procedure run, other bike operations wait. Screenshots come from `tools/gui_screenshots.py`, which drives the app
 against the simulated bike.
@@ -166,6 +171,33 @@ first read in this session. Options the firmware marks with a warning (for examp
 disable the motorcycle) ask before writing. Each operation opens the extended session, unlocks the module if it asks
 (BCM, cluster, hand-control and radio keys ported from the firmware), and returns it to its default session.
 
+## Bus Monitor and RealDash
+
+Besides answering diagnostic requests, the bike's modules keep broadcasting their own frames. The **Bus Monitor**
+page (and `hd-diag monitor`) listens to them - **listen only: nothing is ever transmitted for it** - while the rest
+of the app keeps working (scan, codes and live data still run alongside).
+
+* **Frames** - every ID seen with its rate, count and latest bytes; bytes that changed in the last second are
+  orange (`*` in the terminal). Operate a control and watch which byte follows it - this is the tool for decoding
+  more signals. The 0x7C0-0x7FF diagnostic range is hidden unless asked for.
+* **Decoded signals** - battery, neutral, side stand, throttle, low / high beam, clutch, menu button, from frames
+  seen on one 2017 Sportster (the Harley-Davidson-CAN-Bus project, see `docs/research/live-bike-data.md`). The
+  scaling is not known yet, so values are shown raw; other models and years may differ.
+* **Record / replay** - frames to CSV (time, ID, length, bytes), and a recording played back through the same path,
+  so the page works without a bike or adapter. **Recordings can contain the VIN and location-linked data** - check a
+  log before sharing it.
+* **RealDash bridge** - a TCP server the RealDash phone / tablet app connects to over Wi-Fi (CAN connection,
+  "RealDash CAN" protocol, port 35000 by default). Each frame goes out as a RealDash "44" frame (`44 33 22 11`, the
+  CAN ID as 32-bit little endian, 8 data bytes); what RealDash sends is read and thrown away, never put on the bus.
+  *Save RealDash XML* / `hd-diag realdash-xml` writes the channel description for the decoded signals.
+* **0x532 ("Pin Code") is masked everywhere** - it is only ever counted: never shown, decoded, recorded, replayed
+  (even from a hand-made file) or bridged.
+
+Listening needs a raw-CAN adapter: a CANable (candleLight or slcan), SocketCAN, or the simulated bike, which
+broadcasts made-up frames (and made-up 0x532 filler, so the masking can be seen working). The OBDLink EX cannot
+listen alongside diagnostics. **Not yet tried on a real motorcycle.** (The ESP32 firmware's own listen mode is still
+on hold - see the research note.)
+
 ## Live data
 
 Live data is the ESP32 tool's "Read Module Inputs": each module answers DID 0x0200 with a block of raw bytes, and
@@ -244,7 +276,7 @@ SCM's 7D0/7D8 IDs, and how the adapter reports "response pending").
 | **4. Outputs and special functions** - done (simulator) | Output tests with every firmware safety rule (engine / battery / wheel-speed interlocks, "speed unknown" confirmation, 4 s operator deadman, time limits, cleanup on exit / Ctrl+C / crash); speedometer calibration, TPS / AFV reset, clear adaptations; guided ABS bleed and ABS complete installation | Simulator incl. fault cases; a real bike still to come |
 | **4b. Configuration** - done (simulator) | ECM option bits (EITMS, ACR, fans, cruise...) with backup, verify and restore; idle-speed adjustment; BCM, instrument-cluster and radio options; cruise / push-to-talk side | Simulator incl. verification failures; a real bike still to come |
 | **5. Security** - done (simulator) | Anti-theft PIN read/write, **key fob programming** (a spare, or replacing a lost one on a used bike), auto-arm, TPMS sensor IDs, ECM / security-module pairing, VIN (identity) writes. The whole page is locked behind a disclaimer that must be accepted: *"Only use this on a motorcycle you legally own or have the owner's direct consent to work on. By clicking Accept you take full legal responsibility for its use."* | Simulator; a real bike before relying on it |
-| **6. Live bike data** | Raw broadcast-frame viewer and logger, RealDash bridge (see `docs/research/live-bike-data.md`) | CANable on a bike |
+| **6. Live bike data** - done (simulator) | Broadcast-frame viewer (listen only), decoded signals, CSV recording and replay, RealDash bridge + XML; 0x532 masked everywhere (see `docs/research/live-bike-data.md`) | Simulator; CANable on a bike still to come |
 | **7. J1850 (older bikes)** | Via an STN adapter if it supports J1850 VPW (see `docs/research/j1850-older-bikes.md`) | Older bike |
 | **Bench rig** | The simulator on a real CAN bus through the CANable, wired to an ESP32 board - tests the ESP32 firmware without a bike | CANable + ESP32 + transceiver |
 

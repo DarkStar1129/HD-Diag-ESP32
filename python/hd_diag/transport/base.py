@@ -26,6 +26,16 @@ class Transport(ABC):
     def receive(self, request_id: int, response_id: int, timeout: float) -> bytes | None:
         """Wait up to `timeout` seconds for the next complete reply on `response_id`; None on timeout."""
 
+    def add_frame_listener(self, callback) -> None:
+        """Receive every raw 11-bit CAN frame the adapter sees as `callback(time_s, can_id, data)` (listen only:
+        nothing is ever transmitted for it). Adapters that cannot do this alongside diagnostics raise
+        TransportError."""
+        raise TransportError("this adapter cannot listen to broadcast frames - use a CANable, SocketCAN or "
+                             "the simulated bike")
+
+    def remove_frame_listener(self, callback) -> None:
+        """Stop delivering frames to `callback` (no-op if it was never added)."""
+
     def flush(self, request_id: int, response_id: int) -> None:
         """Drop replies that arrived late for an earlier request (default: read until nothing is left)."""
         while self.receive(request_id, response_id, 0) is not None:

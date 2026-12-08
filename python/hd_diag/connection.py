@@ -98,6 +98,8 @@ def open_connection(adapter: str, port: str | None = None, channel=None, bitrate
             sim = stack.enter_context(SimBus(interface="virtual", channel=sim_channel))
             for module in default_bike(ride):
                 sim_modules[module.module.name] = sim.add(module)
+            from .sim.broadcast import BikeBroadcast
+            sim.start_broadcast(BikeBroadcast(ride))
             transport = stack.enter_context(PyCanTransport(interface="virtual", channel=sim_channel))
             description = "Simulated bike"
         elif adapter == "canable":

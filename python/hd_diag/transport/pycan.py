@@ -11,6 +11,7 @@ Examples:
 from __future__ import annotations
 
 import threading
+import time
 
 import can
 import isotp
@@ -31,6 +32,25 @@ ISOTP_PARAMS = {
 }
 
 
+class _FrameForwarder(can.Listener):
+    """Passes received frames to a callback. Never raises: an exception escaping a python-can listener would stop
+    the shared Notifier thread - and with it the ISO-TP stacks diagnostics run on."""
+
+    def __init__(self, callback):
+        self.callback = callback
+
+    def on_message_received(self, msg: can.Message) -> None:
+        if msg.is_error_frame or msg.is_remote_frame or msg.is_extended_id:
+            return
+        try:
+            self.callback(time.monotonic(), msg.arbitration_id, bytes(msg.data))
+        except Exception:      # noqa: BLE001 - a display bug must not take the bus down
+            pass
+
+    def on_error(self, exc: Exception) -> bool:
+        return True
+
+
 class PyCanTransport(Transport):
     def __init__(self, interface: str, channel, bitrate: int | None = 500_000, bus: can.BusABC | None = None,
                  **bus_kwargs):
@@ -45,7 +65,25 @@ class PyCanTransport(Transport):
         self._own_bus = bus is None
         self._notifier = can.Notifier(self._bus, [], timeout=0.05)
         self._stacks: dict[tuple[int, int], isotp.NotifierBasedCanStack] = {}
+        self._forwarders: dict = {}           # callback -> forwarder (bound methods hash equal)
         self._lock = threading.Lock()
+
+    def add_frame_listener(self, callback) -> None:
+        with self._lock:
+            if callback in self._forwarders:
+                return
+            forwarder = _FrameForwarder(callback)
+            self._forwarders[callback] = forwarder
+        self._notifier.add_listener(forwarder)
+
+    def remove_frame_listener(self, callback) -> None:
+        with self._lock:
+            forwarder = self._forwarders.pop(callback, None)
+        if forwarder is not None:
+            try:
+                self._notifier.remove_listener(forwarder)
+            except ValueError:
+                pass
 
     def _stack(self, request_id: int, response_id: int) -> isotp.NotifierBasedCanStack:
         key = (request_id, response_id)

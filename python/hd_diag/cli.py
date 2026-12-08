@@ -20,6 +20,10 @@
     hd-diag security pin --accept                      # read the anti-theft PIN (disclaimer accepted up front)
     hd-diag security fob 1 01-02-03-04-05-06-07-08-09-0A-0B-0C   # assign and activate a key fob to slot 1
     hd-diag security vin abs 1HD1KEL10FB600000         # write the VIN to the ABS module
+    hd-diag monitor                                   # broadcast frames on the bus (listen only, Ctrl+C stops)
+    hd-diag monitor --csv bus.csv --realdash          # ...record them, and feed the RealDash app over Wi-Fi
+    hd-diag monitor --replay bus.csv                  # play a recording back (no adapter needed)
+    hd-diag realdash-xml hd.xml                       # RealDash channel description for the decoded signals
     hd-diag procedure abs_bleed_front                 # guided ABS bleed (step by step, Ctrl+C stops)
 """
 from __future__ import annotations
@@ -46,6 +50,8 @@ from . import config as cfg_options
 from .config import ConfigRefused, HandControls, ModuleConfig
 from . import secure
 from .secure import BcmSecurity, EcmPairing, Identity, SecurityRefused
+from .broadcast import (PRIVACY_NOTE, REALDASH_PORT, UNCONFIRMED, BusMonitor, FrameRecorder, RealDashServer,
+                        Replayer, read_frames, realdash_xml)
 from .connection import ADAPTER_KEYS, open_connection
 from .transport import PyCanTransport, TransportError
 from .uds import SESSION_EXTENDED, UdsClient, UdsError
@@ -649,6 +655,98 @@ def cmd_security(args) -> int:
     return 0
 
 
+# ---- broadcast data (listen only) ----------------------------------------------------------------------------
+def _monitor_lines(monitor: BusMonitor) -> list[str]:
+    rows = monitor.snapshot()
+    lines = [f"{'ID':<6} {'Hz':>6} {'count':>7}  data (* = changed in the last second)"]
+    for r in rows:
+        data = " ".join(f"{b:02X}{'*' if r.changed[i] else ' '}" for i, b in enumerate(r.data))
+        lines.append(f"0x{r.can_id:03X} {r.rate_hz:6.1f} {r.count:7}  {data.rstrip()}")
+    if not rows:
+        lines.append("  (no broadcast frames yet)")
+    signals = monitor.signals()
+    if signals:
+        lines += ["", f"Decoded ({UNCONFIRMED}):"] + [f"  {s.name:<24} {s.text}" for s in signals]
+    if monitor.masked_frames:
+        lines += ["", f"0x532 (anti-theft PIN frame): {monitor.masked_frames} frames masked - never shown or recorded"]
+    return lines
+
+
+def cmd_monitor(args) -> int:
+    monitor = BusMonitor(include_diagnostic=args.include_diagnostic)
+    redraw = sys.stdout.isatty() and not args.json and not args.no_redraw
+    recorder = replay = None
+    with contextlib.ExitStack() as stack:
+        try:
+            if args.csv:
+                print(PRIVACY_NOTE, file=sys.stderr)
+                try:
+                    recorder = FrameRecorder(args.csv)
+                except OSError as exc:
+                    raise SystemExit(f"cannot write {args.csv}: {exc}")
+                stack.callback(recorder.close)
+                monitor.subscribe(recorder)
+            if args.realdash is not None:
+                try:
+                    server = RealDashServer(host=args.realdash_host, port=args.realdash).start()
+                except OSError as exc:
+                    raise SystemExit(f"RealDash bridge: cannot listen on port {args.realdash}: {exc}")
+                stack.callback(server.stop)
+                monitor.subscribe(server)
+                print(f"RealDash bridge on TCP port {server.port} - in RealDash add a CAN connection, protocol "
+                      f"'RealDash CAN', to this computer's address and port {server.port}.", file=sys.stderr)
+            if args.replay:
+                try:
+                    frames = read_frames(args.replay)
+                except OSError as exc:
+                    raise SystemExit(f"cannot read {args.replay}: {exc}")
+                replay = Replayer(frames, monitor.feed, speed=args.speed, loop=args.loop).start()
+                stack.callback(replay.stop)
+                print(f"Replaying {len(frames)} frames from {args.replay}", file=sys.stderr)
+            else:
+                conn = stack.enter_context(open_conn(args))
+                try:
+                    monitor.attach(conn.client.transport)
+                except TransportError as exc:
+                    raise SystemExit(str(exc))
+                stack.callback(monitor.detach)
+                print(f"Listening on {conn.description} (nothing is transmitted)", file=sys.stderr)
+            deadline = time.monotonic() + args.seconds if args.seconds else None
+            while True:
+                if deadline is not None and time.monotonic() >= deadline:
+                    break
+                if replay is not None and not replay.running:
+                    break
+                if redraw:
+                    print("\x1b[H\x1b[J" + "\n".join(_monitor_lines(monitor)) +
+                          (f"\n\nRecording to {args.csv} ({recorder.frames} frames)" if recorder else "") +
+                          "\nCtrl+C to stop.", flush=True)
+                time.sleep(args.interval)
+        except KeyboardInterrupt:
+            pass
+    if args.json:
+        _emit_json({"frames": [{"id": f"0x{r.can_id:03X}", "count": r.count, "rate_hz": round(r.rate_hz, 2),
+                                "data": r.data.hex(" ").upper()} for r in monitor.snapshot()],
+                    "signals": {s.key: s.text for s in monitor.signals()},
+                    "masked_frames": monitor.masked_frames})
+    elif not redraw:
+        print("\n".join(_monitor_lines(monitor)))
+    if recorder:
+        print(f"Wrote {recorder.frames} frames to {args.csv}", file=sys.stderr)
+    return 0
+
+
+def cmd_realdash_xml(args) -> int:
+    xml = realdash_xml()
+    if args.file:
+        with open(args.file, "w", encoding="utf-8") as fh:
+            fh.write(xml)
+        print(f"Wrote {args.file} - in RealDash: Connections -> RealDash CAN -> choose this file", file=sys.stderr)
+    else:
+        print(xml, end="")
+    return 0
+
+
 GATE_POLL_S = 0.5              # the web UI's live-pressure poll
 
 
@@ -900,6 +998,26 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("module", help="abs, speedo, radio or ecm")
     s.add_argument("vin", nargs="?", help="new 17-character VIN (left out = read)")
     sec.set_defaults(func=cmd_security)
+
+    s = sub.add_parser("monitor", help="broadcast frames on the bus - listen only: IDs, rates, bytes, decoded "
+                                       "signals; record, replay, RealDash bridge (Ctrl+C stops)")
+    s.add_argument("--seconds", type=float, default=0, help="stop after this long (default: until Ctrl+C)")
+    s.add_argument("--interval", type=float, default=0.5, help="screen refresh in seconds (default 0.5)")
+    s.add_argument("--csv", help="record every frame to this CSV file (0x532 is never recorded)")
+    s.add_argument("--include-diagnostic", action="store_true",
+                   help="also show the 0x7C0-0x7FF diagnostic range (requests and replies)")
+    s.add_argument("--realdash", type=int, nargs="?", const=REALDASH_PORT, metavar="PORT",
+                   help=f"run the RealDash bridge on this TCP port (default {REALDASH_PORT})")
+    s.add_argument("--realdash-host", default="0.0.0.0",
+                   help="address the bridge listens on (default all; 127.0.0.1 = this computer only)")
+    s.add_argument("--replay", metavar="CSV", help="play a recording back instead of listening (no adapter needed)")
+    s.add_argument("--speed", type=float, default=1.0, help="replay speed (default 1.0 = real time)")
+    s.add_argument("--loop", action="store_true", help="replay: start again at the end")
+    s.add_argument("--no-redraw", action="store_true", help="print the table once at the end instead of redrawing")
+    s.set_defaults(func=cmd_monitor)
+    s = sub.add_parser("realdash-xml", help="write the RealDash channel description for the decoded signals")
+    s.add_argument("file", nargs="?", help="output file (default: print it)")
+    s.set_defaults(func=cmd_realdash_xml)
 
     s = sub.add_parser("procedure", help="guided ABS procedures (bleed, complete installation) - lists them "
                                          "without an id")

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QListWi
 from .. import __version__
 from ..connection import Connection, open_connection
 from . import pages, theme
+from .bus_page import BusMonitorPage
 from .config_page import ConfigurationPage
 from .live_page import LiveDataPage
 from .outputs_page import OutputsPage
@@ -29,6 +30,7 @@ class MainWindow(QMainWindow):
         ("ECU Info", pages.EcuInfoPage),
         ("Trouble Codes", pages.DtcPage),
         ("Live Data", LiveDataPage),
+        ("Bus Monitor", BusMonitorPage),
         ("Output Tests", OutputsPage),
         ("Special Functions", SpecialFunctionsPage),
         ("Configuration", ConfigurationPage),
@@ -224,6 +226,7 @@ class MainWindow(QMainWindow):
     def disconnect(self) -> None:
         if self.conn is None:
             return
+        self.page_widgets["Bus Monitor"].stop("disconnect")     # detach before the adapter closes
         live = self.page_widgets["Live Data"]
         live.stop()
         live.wait_idle()
@@ -244,4 +247,5 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self.disconnect()
+        self.page_widgets["Bus Monitor"].shutdown()
         event.accept()
