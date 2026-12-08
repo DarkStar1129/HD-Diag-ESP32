@@ -5,6 +5,7 @@
 import csv
 import io
 import json
+import time
 
 import pytest
 
@@ -120,7 +121,11 @@ def test_session_polls_the_simulated_bike(bike_client, bike):
     bike["BCM"].present = False
     sample = session.poll()
     assert sample.errors == {"BCM": "no answer"} and "ECM" in sample.frames
-    assert bike["ECM"].requests_seen[-1] == b"\x3E\x80"
+    # 3E 80 is sent fire-and-forget (no reply), so the sim's RX thread records it just after poll() returns.
+    deadline = time.monotonic() + 2.0
+    while bike["ECM"].requests_seen[-1] != b"\x3E\x80" and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert bike["ECM"].requests_seen[-1] == b"\x3E\x80"           # keep-alive reached every module
 
 
 def test_session_rejects_modules_without_live_data(bike_client):
