@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of HD-Diag-ESP32 (based on ESP32-HD by Henzulea Daniel) - see LICENSE.
-"""The GUI's pages. Working: Connection, Modules, ECU Info, Trouble Codes, Live Data (live_page.py), Output Tests
-(outputs_page.py), Special Functions (special_page.py), Settings. Placeholder (clearly marked): Security & Key Fobs."""
+"""The GUI's pages. Connection, Modules, ECU Info, Trouble Codes, Live Data (live_page.py), Output Tests
+(outputs_page.py), Special Functions (special_page.py), Configuration (config_page.py), Security & Key Fobs
+(security_page.py) and Settings."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -19,10 +20,6 @@ from .widgets import Card, button, label, make_table, page_header, set_rows
 
 if TYPE_CHECKING:
     from .main_window import MainWindow
-
-# Shown before any PIN / key-fob function (Phase 5) - must be accepted every time.
-SECURITY_DISCLAIMER = ("Only use this on a motorcycle you legally own or have the owner's direct consent to work on. "
-                       "By clicking Accept you take full legal responsibility for its use.")
 
 
 class Page(QWidget):
@@ -423,51 +420,6 @@ class DtcPage(Page):
         code = self.lookup_input.text().strip()
         if code:
             self.lookup_result.setText(f"<b>{code.upper()}</b> - {lookup_description(code)}")
-
-
-# ---- Placeholders (later phases) -------------------------------------------------------------------------------------
-class PlaceholderPage(Page):
-    phase = ""
-    blurb = ""
-
-    def __init__(self, win):
-        super().__init__(win)
-        notice = Card(role="notice")
-        notice.body.addWidget(label(f"Coming in {self.phase}", "h2"))
-        notice.body.addWidget(label(self.blurb, wrap=True))
-        self.content.addWidget(notice)
-        self.build_preview()
-        self.finish()
-
-    def build_preview(self) -> None:
-        """Greyed-out preview of the planned layout."""
-
-
-class SecurityPage(PlaceholderPage):
-    title = "Security & Key Fobs"
-    subtitle = "Read the anti-theft PIN and program key fobs - e.g. a spare fob, or replacing a lost one on a used bike."
-    badge = "PLACEHOLDER"
-    phase = "Phase 5"
-    blurb = "Before any PIN or key-fob function, this disclaimer will have to be accepted:"
-
-    def build_preview(self):
-        card = Card()
-        card.body.addWidget(label(SECURITY_DISCLAIMER, wrap=True))
-        row = QHBoxLayout()
-        row.addStretch(1)
-        for text, kind in (("Cancel", None), ("Accept", "primary")):
-            btn = button(text, kind)
-            btn.setEnabled(False)
-            row.addWidget(btn)
-        card.body.addLayout(row)
-        self.content.addWidget(card)
-        row = QHBoxLayout()
-        for text in ("Read PIN", "Program key fob 1", "Program key fob 2"):
-            btn = button(text)
-            btn.setEnabled(False)
-            row.addWidget(btn)
-        row.addStretch(1)
-        self.content.addLayout(row)
 
 
 # ---- Settings / about ------------------------------------------------------------------------------------------------
