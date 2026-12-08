@@ -17,6 +17,9 @@
     hd-diag config speedo                             # configuration options with their current values
     hd-diag config speedo odometer_unit Km            # change one (read back and verified)
     hd-diag config hc right                           # cruise switch on the right grip (both hand controls)
+    hd-diag security pin --accept                      # read the anti-theft PIN (disclaimer accepted up front)
+    hd-diag security fob 1 01-02-03-04-05-06-07-08-09-0A-0B-0C   # assign and activate a key fob to slot 1
+    hd-diag security vin abs 1HD1KEL10FB600000         # write the VIN to the ABS module
     hd-diag procedure abs_bleed_front                 # guided ABS bleed (step by step, Ctrl+C stops)
 """
 from __future__ import annotations
@@ -41,6 +44,8 @@ from .scan import scan
 from .special import EcmSpecial, SpecialRefused, suggest_speedo_cal
 from . import config as cfg_options
 from .config import ConfigRefused, HandControls, ModuleConfig
+from . import secure
+from .secure import BcmSecurity, EcmPairing, Identity, SecurityRefused
 from .connection import ADAPTER_KEYS, open_connection
 from .transport import PyCanTransport, TransportError
 from .uds import SESSION_EXTENDED, UdsClient, UdsError
@@ -554,6 +559,96 @@ def _config_hand_controls(args) -> int:
     return 0
 
 
+_VIN_MODULES = {"abs": "ABS", "speedo": "SPEEDO", "spdo": "SPEEDO", "radio": "RADIO", "rad": "RADIO", "ecm": "ECM"}
+
+
+def _accept_disclaimer(args) -> bool:
+    """Every security function needs the operator to accept responsibility first (--accept, else a prompt)."""
+    if getattr(args, "accept", False):
+        return True
+    print(secure.DISCLAIMER, file=sys.stderr)
+    return _ask("Type 'accept' to agree and continue: ") == "accept"
+
+
+def cmd_security(args) -> int:
+    if not _accept_disclaimer(args):
+        print("Disclaimer not accepted - nothing was done.", file=sys.stderr)
+        return 2
+    cmd = args.security_command
+    try:
+        with open_client(args) as client:
+            if cmd == "pair":
+                print(EcmPairing(client, accepted=True).run())
+                return 0
+            if cmd == "vin":
+                name = args.module.lower()
+                if name not in _VIN_MODULES:
+                    raise SystemExit(f"no VIN on {args.module} - choose abs, speedo, radio or ecm")
+                ident = Identity(client, _VIN_MODULES[name], accepted=True)
+                if args.vin is None:
+                    vin = ident.read_vin()
+                    _emit_json({"module": ident.name, "vin": vin}) if args.json else print(f"VIN: {vin}")
+                else:
+                    print(ident.write_vin(args.vin))
+                return 0
+            bcm = BcmSecurity(client, accepted=True)
+            if cmd == "pin":
+                if args.restore:
+                    print(bcm.pin_restore())
+                elif args.digits is not None:
+                    print(bcm.pin_write(args.digits))
+                else:
+                    pin = bcm.pin_read()
+                    _emit_json({"pin": pin}) if args.json else print(f"{secure.PIN_LABEL}: {pin}")
+            elif cmd == "fob":
+                if args.slot is not None and args.serial is not None:
+                    written = bcm.fob_assign(args.slot, args.serial)
+                    print(f"{bcm.message} (serial now {written or 'empty'})")
+                else:
+                    st = bcm.fob_status()
+                    if args.json:
+                        _emit_json({"status": st.status, "fob1": st.fob1, "fob2": st.fob2})
+                    else:
+                        empty = lambda serial: "(empty)" if not serial or set(serial) <= {"0"} else serial
+                        print(f"Key fob 1: {empty(st.fob1)}")
+                        print(f"Key fob 2: {empty(st.fob2)}")
+                        print(f"Status (DID 0203): {st.status}")
+            elif cmd == "auto-arm":
+                if args.restore:
+                    print(bcm.auto_arm_restore())
+                elif args.enable or args.disable:
+                    print(bcm.auto_arm_set(args.enable))
+                else:
+                    on = bcm.auto_arm_read()
+                    _emit_json({"auto_arm": on}) if args.json else print(f"Auto-arm: {'on' if on else 'off'}")
+            elif cmd == "tpms":
+                if args.front is not None or args.rear is not None:
+                    if args.front is None or args.rear is None:
+                        raise SystemExit("pass both --front and --rear to write the sensor IDs")
+                    confirmed = args.yes
+                    if not confirmed:
+                        print("This changes the vehicle's assigned TPMS sensor IDs.", file=sys.stderr)
+                        confirmed = _ask(f"Write front {args.front} / rear {args.rear}? [y/N] ") in ("y", "yes")
+                    if not confirmed:
+                        print("Nothing written.")
+                        return 2
+                    sensors = bcm.tpms_sensor_write(args.front, args.rear, confirmed=True)
+                    print(f"{bcm.message}")
+                else:
+                    status = bcm.tpms_status_read()
+                    sensors = bcm.tpms_sensor_read()
+                    if args.json:
+                        _emit_json({"status": status, "front": sensors.front, "rear": sensors.rear})
+                    else:
+                        print(f"TPMS status byte: 0x{status:02X}")
+                        print(f"  Front sensor ID: {sensors.front}")
+                        print(f"  Rear sensor ID : {sensors.rear}")
+    except SecurityRefused as exc:
+        print(f"Not done: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
 GATE_POLL_S = 0.5              # the web UI's live-pressure poll
 
 
@@ -776,6 +871,35 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--profile", type=int, help="radio: use this option set instead of the automatic choice")
     s.add_argument("--yes", action="store_true", help="options with a warning: don't ask")
     s.set_defaults(func=cmd_config)
+
+    sec = sub.add_parser("security", help="theft-protection: anti-theft PIN, key fobs, auto-arm, TPMS sensor IDs, "
+                                          "ECM pairing, VIN writes (own the bike or have consent - asks you first)")
+    accept = argparse.ArgumentParser(add_help=False)
+    accept.add_argument("--accept", action="store_true", help="accept the responsibility disclaimer without the prompt")
+    secc = sec.add_subparsers(dest="security_command", required=True)
+    s = secc.add_parser("pin", parents=[accept], help="read the anti-theft PIN, or write 5 digits (1-9), or --restore")
+    s.add_argument("digits", nargs="?", help="new 5-digit PIN (each digit 1-9); left out = read")
+    s.add_argument("--restore", action="store_true", help="put back the PIN first read this session")
+    s = secc.add_parser("fob", parents=[accept],
+                        help="show key-fob slots, or assign and activate one: fob <slot> <serial>")
+    s.add_argument("slot", nargs="?", type=int, help="1 or 2 (left out = show both)")
+    s.add_argument("serial", nargs="?", help="12-byte fob serial in hex (e.g. 01-02-...-0C)")
+    s = secc.add_parser("auto-arm", parents=[accept], help="read auto-arm, or --enable / --disable, or --restore")
+    onoff = s.add_mutually_exclusive_group()
+    onoff.add_argument("--enable", action="store_true")
+    onoff.add_argument("--disable", action="store_true")
+    s.add_argument("--restore", action="store_true", help="put back the value first read this session")
+    s = secc.add_parser("tpms", parents=[accept],
+                        help="read the TPMS status and sensor IDs, or write them with --front/--rear")
+    s.add_argument("--front", help="front sensor ID, 4 hex bytes (e.g. AA-BB-CC-DD)")
+    s.add_argument("--rear", help="rear sensor ID, 4 hex bytes")
+    s.add_argument("--yes", action="store_true", help="writing sensor IDs: don't ask")
+    secc.add_parser("pair", parents=[accept],
+                    help="ECM / security-module pairing after a swap (then try a normal start)")
+    s = secc.add_parser("vin", parents=[accept], help="read a module's VIN, or write 17 characters")
+    s.add_argument("module", help="abs, speedo, radio or ecm")
+    s.add_argument("vin", nargs="?", help="new 17-character VIN (left out = read)")
+    sec.set_defaults(func=cmd_security)
 
     s = sub.add_parser("procedure", help="guided ABS procedures (bleed, complete installation) - lists them "
                                          "without an id")
