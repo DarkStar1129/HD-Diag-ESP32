@@ -96,9 +96,65 @@ def main() -> int:
     live.scroll.verticalScrollBar().setValue(live.scroll.verticalScrollBar().maximum())
     shot("Live Data", "06b-live-data-values")
     live.stop()
-    shot("Output Tests", "07-output-tests-placeholder")
-    shot("Security & Key Fobs", "08-security-placeholder")
-    shot("Settings", "09-settings")
+    outputs = win.page_widgets["Output Tests"]
+    win.show_page("Output Tests")
+    outputs.sim_mode.setCurrentIndex(outputs.sim_mode.findData("engine_off"))
+    outputs.module.setCurrentIndex(outputs.module.findData("ECM"))
+    outputs.open()
+    settle()
+    outputs.rows["fan_a"]["buttons"]["toggle"].click()
+    outputs.rows["throttle_actuator_sweep"]["buttons"]["run"].click()
+    outputs.rows["idle_speed_control"]["buttons"]["step1"].click()      # refused: needs the engine running
+    deadline = time.monotonic() + 3.2
+    while time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    outputs.scroll.verticalScrollBar().setValue(outputs.tests_card.y() - 150)
+    shot("Output Tests", "07-output-tests")
+    outputs.close_session("screenshots done", wait=True)
+
+    def wait(seconds: float, until=lambda: False) -> None:
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline and not until():
+            app.processEvents()
+            time.sleep(0.01)
+
+    special = win.page_widgets["Special Functions"]
+    win.show_page("Special Functions")
+    special.ecm_btn.click()
+    wait(10, lambda: special.speedo_value.text().endswith("1840") and not win.busy)
+    special.speedo_shown.setValue(105)
+    special.speedo_gps.setValue(100)
+    shot("Special Functions", "08-special-functions")
+
+    # The guided front bleed, stopped at the pump step with the ABS pump mid-cycle (dialog drawn over the window).
+    from PySide6.QtGui import QColor, QPainter
+    win.conn.ride.mode = "engine_off"
+    special.proc_buttons["abs_bleed_front"].click()
+    dialog = special.dialog
+    dialog.hold_btn.setChecked(True)
+    wait(30, lambda: dialog.prompt is not None and dialog.prompt.gate == "release")
+    dialog.hold_btn.setChecked(False)
+    wait(30, lambda: dialog.prompt is not None and dialog.prompt.question)
+    dialog.button_widgets["yes"].click()
+    wait(10, lambda: dialog.prompt is not None and dialog.prompt.text.startswith("Next"))
+    dialog.button_widgets["continue"].click()
+    wait(10, lambda: dialog.prompt is not None and dialog.prompt.gate == "pumpwait")
+    dialog.pump_btn.setChecked(True)
+    wait(9.5)
+    image = win.grab()
+    painter = QPainter(image)
+    painter.fillRect(image.rect(), QColor(0, 0, 0, 150))
+    pane = dialog.grab()
+    painter.drawPixmap((image.width() - pane.width()) // 2, (image.height() - pane.height()) // 2, pane)
+    painter.end()
+    image.save(str(out / "09-abs-bleed.png"))
+    print(out / "09-abs-bleed.png")
+    dialog.reject()
+    settle()
+
+    shot("Security & Key Fobs", "10-security-placeholder")
+    shot("Settings", "11-settings")
     win.disconnect()
     win.close()
     (out / "screenshot-settings.ini").unlink(missing_ok=True)

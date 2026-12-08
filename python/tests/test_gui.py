@@ -122,8 +122,7 @@ def test_offline_lookup_and_placeholders(win):
     dtc.lookup_input.setText("p0608")
     dtc.lookup()
     assert "VSS Control Module Fail" in dtc.lookup_result.text()
-    for name in ("Output Tests", "Special Functions", "Security & Key Fobs"):
-        assert win.page_widgets[name].badge == "PLACEHOLDER"
+    assert win.page_widgets["Security & Key Fobs"].badge == "PLACEHOLDER"
     security_labels = win.page_widgets["Security & Key Fobs"].findChildren(QLabel)
     assert any("legally own" in lab.text() for lab in security_labels)   # the Phase 5 disclaimer is shown
 
@@ -157,7 +156,7 @@ def test_live_data_streams_charts_and_records(win, tmp_path):
     assert {r[0] for r in rows} == {"ECM", "ABS", "BCM"}
     assert ["ECM", "Gear Position", "Neutral", ""] in rows          # the simulated ride starts at idle
     assert all(len(strip.points) >= 2 for strip in live.strips.values())
-    assert "TC_ETC" in live.status.text() and "layout B" in live.status.text()
+    assert "TC_ETC" in live.status.text() and "ABS layout C" in live.status.text()
 
     # other bike operations wait while live data runs
     assert not win.page_widgets["Modules"].scan_btn.isEnabled()
@@ -187,3 +186,116 @@ def test_live_data_chart_selection_and_disconnect(win):
     assert ("ECM", "map_kpa") not in live.strips
     win.disconnect()                                   # stops the stream before closing the adapter
     assert not live.running and win.conn is None and win.streaming is None
+
+
+def test_output_tests_page(win, monkeypatch):
+    win.connect_adapter("sim")
+    settle(win)
+    page = win.page_widgets["Output Tests"]
+    win.show_page("Output Tests")
+    assert page.sim_mode.isVisible()
+    page.sim_mode.setCurrentIndex(page.sim_mode.findData("engine_off"))
+    assert win.conn.ride.mode == "engine_off"
+    page.module.setCurrentIndex(page.module.findData("ECM"))
+    page.open()
+    settle(win)
+    assert page.session is not None and win.streaming == "Output tests  ·  ECM"
+    assert list(page.rows)[:3] == ["chassis_fan", "fan_a", "fan_b"]
+    ecm = win.conn.sim_modules["ECM"]
+
+    page.rows["fan_a"]["buttons"]["toggle"].click()                        # on at once, no confirmation
+    wait_for(win, lambda: "fan_a" in page.session.running)
+    wait_for(win, lambda: page.rows["fan_a"]["state"].text().startswith("ON"))
+    assert ecm.unlocked and 0x0501 in ecm.io_active
+    assert page.rows["fan_a"]["buttons"]["toggle"].text() == "Off"
+    assert not win.run_task("other", lambda: None, lambda _r: None)        # the bus is in use
+    page.rows["fan_a"]["buttons"]["toggle"].click()
+    wait_for(win, lambda: "fan_a" not in page.session.running and not ecm.energized)
+
+    page.rows["idle_speed_control"]["buttons"]["step1"].click()            # needs the engine running: refused
+    wait_for(win, lambda: "needs the engine running" in page.status.text())
+    page.rows["throttle_actuator_sweep"]["buttons"]["run"].click()
+    wait_for(win, lambda: page.rows["throttle_actuator_sweep"]["state"].text().startswith("Running"))
+    page.stop_all_btn.click()
+    wait_for(win, lambda: not page.session.running and not ecm.energized)
+
+    page.rows["chassis_fan"]["buttons"]["toggle"].click()
+    wait_for(win, lambda: 0x0509 in ecm.io_active)
+    win.show_page("Live Data")                                              # leaving the page returns control
+    wait_for(win, lambda: page.session is None and not ecm.energized and win.streaming is None)
+    wait_for(win, lambda: ecm.session == 0x01)
+    assert "Outputs closed (left the page)" in win.log_view.toPlainText()
+
+    win.show_page("Output Tests")
+    page.module.setCurrentIndex(page.module.findData("ABS"))
+    page.open()
+    settle(win)
+    monkeypatch.setattr(page.session, "read_speed", lambda: None)
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.Yes)
+    page.rows["pump_motor_voltage"]["buttons"]["run"].click()
+    wait_for(win, lambda: "pump_motor_voltage" in page.session.running)
+    assert asked and "stationary" in asked[0]
+    win.disconnect()                                                        # disconnect returns control first
+    assert page.session is None and win.streaming is None
+
+
+def test_special_functions_page(win, monkeypatch):
+    from hd_diag.gui import special_page
+    from hd_diag.sim import presets
+    from hd_diag.sim.presets import SIM_SPEEDO_CAL
+    monkeypatch.setattr(special_page, "LIVE_MS", 20)
+    monkeypatch.setattr(presets, "ABS_PUMP_PULSES", ((0.0, 0.3), (0.5, 0.8), (1.0, 1.3)))
+    page = win.page_widgets["Special Functions"]
+    assert not page.ecm_btn.isEnabled()
+    win.connect_adapter("sim")
+    settle(win)
+    win.show_page("Special Functions")
+    page.ecm_btn.click()
+    wait_for(win, lambda: page.speedo_value.text() == f"Current value: {SIM_SPEEDO_CAL}" and not win.busy)
+    assert "41000706" in page.ecm_status.text() and page.speedo_write_btn.isEnabled()
+    page.speedo_shown.setValue(108)
+    page.speedo_gps.setValue(100)
+    assert page.speedo_new.value() == round(SIM_SPEEDO_CAL * 100 / 108)
+    page.speedo_write_btn.click()
+    wait_for(win, lambda: "ECU reports" in page.ecm_status.text() and not win.busy)
+    ecm = win.conn.sim_modules["ECM"]
+    assert ecm.dids[0x0100] == page.speedo_new.value().to_bytes(2, "big") and ecm.session == 0x01
+    page.reset_buttons["tps"].click()
+    wait_for(win, lambda: "TPS reset sent" in page.ecm_status.text() and not win.busy)
+
+    win.conn.ride.mode = "engine_off"
+    abs_ = win.conn.sim_modules["ABS"]
+    page.proc_buttons["abs_bleed_front"].click()
+    dialog = page.dialog
+    assert dialog is not None and win.streaming and dialog.sim_row.isVisibleTo(dialog)
+    wait_for(win, lambda: dialog.prompt is not None and dialog.prompt.gate == "press")
+    assert list(dialog.button_widgets) == ["cancel"]                    # press steps advance by themselves
+    dialog.hold_btn.setChecked(True)
+    wait_for(win, lambda: dialog.prompt is not None and dialog.prompt.gate == "release", timeout=20)
+    dialog.hold_btn.setChecked(False)
+    wait_for(win, lambda: dialog.prompt is not None and dialog.prompt.question and "collapse" in dialog.prompt.text, timeout=20)
+    dialog.button_widgets["yes"].click()
+    wait_for(win, lambda: dialog.prompt is not None and dialog.prompt.text.startswith("Next"))
+    dialog.button_widgets["continue"].click()
+    wait_for(win, lambda: dialog.prompt is not None and dialog.prompt.gate == "pumpwait")
+    assert not dialog.button_widgets["continue"].isEnabled()
+    dialog.pump_btn.setChecked(True)
+    wait_for(win, lambda: dialog.button_widgets["continue"].isEnabled())
+    assert "Pumping OK" in dialog.telem.text() and "3 of 3" in dialog.telem.text()
+    dialog.pump_btn.setChecked(False)
+    dialog.button_widgets["continue"].click()
+    wait_for(win, lambda: dialog.prompt is not None and dialog.prompt.question and "pulsations" in dialog.prompt.text)
+    dialog.reject()                                                     # closing the dialog stops it
+    wait_for(win, lambda: page.dialog is None and win.streaming is None)
+    assert abs_.session == 0x01 and not abs_.energized
+    assert "stopped (dialog closed)" in win.log_view.toPlainText()
+
+    page.proc_buttons["abs_complete"].click()
+    dialog = page.dialog
+    wait_for(win, lambda: dialog.prompt is not None and "continue" in dialog.button_widgets)
+    dialog.button_widgets["continue"].click()
+    wait_for(win, lambda: dialog.prompt is not None and dialog.prompt.kind == "done")
+    assert abs_.dids[0x0151] == b"\x00"
+    dialog.button_widgets["ok"].click()
+    wait_for(win, lambda: page.dialog is None and win.streaming is None)

@@ -14,6 +14,11 @@ Reads:  src/core/config.h              -> modules.json  (module CAN IDs, UDS ser
         src/diagnostics/ecu_info_data.h -> ecu_info.json (ECU identification items per module)
         src/diagnostics/vin_data.h     -> vin.json      (VIN pattern table for the VIN decoder)
         src/core/config.h (5-5D) + web_src/js/04-live-inputs.js -> live_data.json (DID 0x0200 layouts, labels, units)
+        src/modules/*/*_outputs_data.h + *_outputs.cpp -> outputs.json (output tests, test sets, time limits)
+        src/core/proc_tables.h       -> procedures.json (guided procedures: ABS bleed, ABS complete installation...)
+        src/modules/ecm/ecm_special_data.h -> special.json (ECM special functions per calibration)
+        src/modules/ecm/ecm_algo_data*.h -> ecm_seedkey_t1.bin / ecm_seedkey_t2.bin (ECM seed->key tables,
+                                            big-endian 16-bit words in firmware order)
 """
 from __future__ import annotations
 
@@ -287,6 +292,165 @@ def parse_live_data(config_text: str, js_text: str) -> dict:
             "ecm": ecm, "abs": abs_, "bcm": bcm, "gen": gen}
 
 
+# ---- output tests ---------------------------------------------------------------------------------------------
+def _c_tree(body: str) -> list:
+    """Parse a brace initializer body into nested lists of raw tokens: {a, "b", {1, 2}} -> [['a', '"b"', ['1', '2']]]."""
+    tokens = re.findall(r'"(?:[^"\\]|\\.)*"|[{},]|[^{},\s"]+(?:\s+[^{},\s"]+)*', body)
+    stack: list[list] = [[]]
+    for tok in tokens:
+        if tok == "{":
+            stack.append([])
+        elif tok == "}":
+            done = stack.pop()
+            stack[-1].append(done)
+        elif tok != ",":
+            stack[-1].append(tok)
+    return stack[0]
+
+
+def _c_struct_fields(text: str, name: str) -> list[str]:
+    """Field names of `struct name { type field; type field[5]; ... }` in declaration order."""
+    body = _c_block(text, name)
+    return [m.group(1) for m in re.finditer(r"\b(\w+)\s*(?:\[[^\]]*\])?\s*;", body)]
+
+
+def _c_scalar(token, enums: dict[str, int]):
+    if isinstance(token, list):
+        return [_c_scalar(t, enums) for t in token]
+    if token in ("true", "false"):
+        return token == "true"
+    return _c_value(token, enums)
+
+
+def _c_int_define(text: str, name: str) -> int:
+    return int(re.search(r"#define\s+" + name + r"\s+(-?\d+)", text).group(1))
+
+
+# Module, header, symbol prefix, source of its constants. The DIDs each firmware engine reads to pick the test set.
+_OUTPUT_MODULES = [
+    ("ECM", "ecm", "ECM", "ECMO_", [0xF193, 0xF1ED]),
+    ("ABS", "abs", "ABS", "ABSO_", [0xF193, 0xF1ED]),
+    ("BCM", "bcm", "BCM", "BCMO_", [0xF1EA, 0xF1EE, 0xF1ED, 0xF193]),
+    ("SPEEDO", "spdo", "SPDO", "SPDOO_", [0xF1ED, 0xF193]),
+]
+_MODE_NAMES = {1: "pulse", 2: "onoff", 3: "adjust"}
+
+
+def parse_outputs(src_dir: Path) -> dict:
+    modules = {}
+    for name, folder, sym, const_prefix, id_dids in _OUTPUT_MODULES:
+        header = _strip_comments((src_dir / "modules" / folder / f"{folder}_outputs_data.h").read_text(encoding="utf-8"))
+        engine = _strip_comments((src_dir / "modules" / folder / f"{folder}_outputs.cpp").read_text(encoding="utf-8"))
+        mode_enum = re.search(r"enum\s+\w+OutMode\s*:\s*uint8_t\s*\{([^}]*)\}", header).group(1)
+        enums = {n.strip(): int(v) for n, v in re.findall(r"(\w+)\s*=\s*(\d+)", mode_enum)}
+        fields = _c_struct_fields(header, f"{sym.title() if sym != 'SPDO' else 'Spdo'}OutKind")
+        kinds = []
+        for row in _c_tree(_c_block(header, f"{sym}_OUT_KINDS")):
+            raw = dict(zip(fields, (_c_scalar(t, enums) for t in row)))
+            if len(row) != len(fields):
+                raise SystemExit(f"gen_tables: {sym}_OUT_KINDS row has {len(row)} fields, expected {len(fields)}")
+            if "engine_on" in raw:                     # ECM: running-only tests, all others need the engine off
+                engine_rule = "running" if raw["engine_on"] else "off"
+            elif "engine_off" in raw:                  # ABS / BCM: some tests need the engine off
+                engine_rule = "off" if raw["engine_off"] else "any"
+            else:                                      # speedometer: no engine rule
+                engine_rule = "any"
+            # Adjust steps as full requests: the ECM table holds a byte for the '##' in its 'on' template,
+            # the speedometer table already holds whole requests.
+            steps = [{"value": v, "request": raw["on"].replace("##", c) if "##" in raw.get("on", "") else c}
+                     for v, c in zip(raw.get("vals", []), raw.get("cmds", []))][:raw.get("steps", 0)]
+            kinds.append({
+                "key": raw["key"], "name": raw["name"], "mode": _MODE_NAMES[raw["mode"]],
+                "secure": bool(raw.get("secure", False)), "engine": engine_rule, "delay_s": raw.get("delay_s", 0),
+                "start": raw.get("start", ""), "on": raw.get("on", ""), "off": raw.get("off", ""),
+                "ret": raw.get("ret", ""), "end": [e for e in (raw.get("end1", ""), raw.get("end2", ""),
+                                                             raw.get("end3", "")) if e],
+                "warn": raw.get("warn", ""), "steps": steps,
+            })
+        profiles = []
+        for row in _c_tree(_c_block(header, f"{sym}_OUT_PROFILES")):
+            pname, count, indexes = _c_string(row[0][1:-1]), int(row[1]), [int(i) for i in row[2]]
+            profiles.append({"name": pname, "kinds": [kinds[i]["key"] for i in indexes[:count]]})
+        rule_count = re.search(r"#define\s+" + sym + r"_OUT(?:_CAL)?_RULE_COUNT\s+(\d+)", header)
+        rules_name = f"{sym}_OUT_CAL_RULES" if f"{sym}_OUT_CAL_RULES" in header else f"{sym}_OUT_RULES"
+        rules = [[_c_string(r[0][1:-1]), int(r[1])] for r in _c_tree(_c_block(header, rules_name))]
+        rules = rules[:int(rule_count.group(1))] if rule_count else rules
+        consts = {n: int(v) for n, v in re.findall(r"static const uint32_t\s+" + const_prefix + r"(\w+)\s*=\s*(\d+)", engine)}
+        low_batt = re.search(r"static const float\s+" + const_prefix + r"LOW_BATT_V\s*=\s*([0-9.]+)f", engine)
+        modules[name] = {
+            "id_dids": id_dids,
+            "kinds": kinds, "profiles": profiles, "rules": rules,
+            "default_profile": _c_int_define(header, f"{sym}_OUT_DEFAULT_PROFILE"),
+            "limits": {
+                "engine_running_rpm": consts["ENGINE_RUNNING_RPM"],
+                "onoff_max_s": (consts.get("MAX_ON_MS_ONOFF") or consts["MAX_ON_MS"]) / 1000,
+                "adjust_max_s": consts.get("MAX_ON_MS_ADJUST", 0) / 1000,
+                "keepalive_s": consts["KEEPALIVE_MS"] / 1000,
+                "low_battery_v": float(low_batt.group(1)) if low_batt else None,
+            },
+        }
+    return {"_source": "src/modules/{ecm,abs,bcm,spdo}/*_outputs_data.h + limits from *_outputs.cpp",
+            "_format": {"kinds": "mode pulse = start, wait delay_s, then ret; onoff = on / off, end on release; "
+                                 "adjust = start (arm), then steps[i].request, end on "
+                                 "release. engine: 'running' / 'off' / 'any' = what the engine must be doing.",
+                        "rules": "[calibration or part-number prefix, profile index] - longest prefix wins; "
+                                 "profile -1 = no tests defined",
+                        "id_dids": "DIDs read in this order to pick the profile (first one readable wins)"},
+            "modules": modules}
+
+
+# ---- guided procedures and ECM special functions ---------------------------------------------------------------
+def parse_procedures(src_dir: Path) -> dict:
+    """proc_tables.h -> every procedure's steps (kind, target, tag, text, note) and its flags."""
+    runner_h = _strip_comments((src_dir / "core" / "proc_runner.h").read_text(encoding="utf-8"))
+    tables = _strip_comments((src_dir / "core" / "proc_tables.h").read_text(encoding="utf-8"))
+    tables = re.sub(r'"\s+"', "", tables)                     # join adjacent string literals
+    config = (src_dir / "core" / "config.h").read_text(encoding="utf-8")
+    kind_names = [n.strip().split("=")[0].strip() for n in _c_block(runner_h, "ProcKind").split(",") if n.strip()]
+    tag_names = [n.strip().split("=")[0].strip() for n in _c_block(runner_h, "ProcTag").split(",") if n.strip()]
+    enums = {n: i for i, n in enumerate(kind_names)} | {n: i for i, n in enumerate(tag_names)}
+    enums |= {"PF_NONE": 0, "PF_WHEEL_INTERLOCK": 1}
+    enums |= {m.group(1): int(m.group(2), 16) for m in re.finditer(r"#define\s+(HD_ECU_\w+)\s+0x([0-9A-Fa-f]+)", config)}
+    procedures = []
+    for row in _c_tree(_c_block(tables, "PROC_DEFS")):
+        pid, name, desc, live, flags, steps_sym = row[:6]
+        steps = []
+        for srow in _c_tree(_c_block(tables, steps_sym)):
+            kind, target, tag, text, note = srow
+            steps.append([kind_names[enums[kind]][2:].lower(), _c_value(target, enums),
+                          tag_names[enums[tag]][3:].lower(), _c_string(text[1:-1]), _c_string(note[1:-1])])
+        procedures.append({"id": _c_string(pid[1:-1]), "name": _c_string(name[1:-1]), "desc": _c_string(desc[1:-1]),
+                           "live_module": _c_value(live, enums), "wheel_interlock": _c_value(flags, enums) == 1,
+                           "steps": steps})
+    return {"_source": "src/core/proc_tables.h (steps) + proc_runner.h (step kinds)",
+            "_format": {"steps": "[kind, target CAN id (0 = operator prompt), tag, text (prompt or UDS hex, {V} = "
+                                 "operator input), note (log text; 'press' / 'release' / 'pumpwait' gates a prompt)]"},
+            "procedures": procedures}
+
+
+def parse_ecm_special(src_dir: Path) -> dict:
+    """ecm_special_data.h -> ECM special-function kinds, test sets and calibration rules."""
+    header = _strip_comments((src_dir / "modules" / "ecm" / "ecm_special_data.h").read_text(encoding="utf-8"))
+    type_names = {int(v): n[5:].lower() for n, v in re.findall(r"(ECMS_\w+)\s*=\s*(\d+)", header)}
+    fields = _c_struct_fields(header, "EcmSpcKind")
+    kinds = []
+    for row in _c_tree(_c_block(header, "ECM_SPC_KINDS")):
+        raw = dict(zip(fields, (_c_scalar(t, {}) for t in row)))
+        raw["type"] = type_names[raw["type"]]
+        kinds.append(raw)
+    profiles = []
+    for row in _c_tree(_c_block(header, "ECM_SPC_PROFILES")):
+        indexes = [int(i) for i in row[2]][:int(row[1])]
+        profiles.append({"name": _c_string(row[0][1:-1]), "kinds": [kinds[i]["key"] for i in indexes]})
+    rules = [[_c_string(r[0][1:-1]), int(r[1])] for r in _c_tree(_c_block(header, "ECM_SPC_CAL_RULES"))]
+    return {"_source": "src/modules/ecm/ecm_special_data.h",
+            "_format": {"kinds": "type: idle / cfgbit / reset / pair / speedo / unsupported; vmin..vmax = allowed "
+                                 "value range; cmd = request for 'reset'; delay_ms = how long it runs",
+                        "rules": "[calibration prefix, profile index] - longest prefix wins"},
+            "ecm": {"kinds": kinds, "profiles": profiles, "rules": rules,
+                    "default_profile": _c_int_define(header, "ECM_SPC_DEFAULT_PROFILE")}}
+
+
 def _compact(value, indent: int = 0) -> str:
     """JSON with lists of plain values kept on one line (readable tables, small diffs)."""
     pad = " " * (indent + 1)
@@ -296,6 +460,15 @@ def _compact(value, indent: int = 0) -> str:
     if isinstance(value, list) and any(isinstance(v, (dict, list)) for v in value):
         return "[\n" + ",\n".join(pad + _compact(v, indent + 1) for v in value) + "\n" + " " * indent + "]"
     return json.dumps(value, ensure_ascii=False, separators=(", ", ": "))
+
+
+def parse_seedkey_table(text: str, name: str) -> bytes:
+    """`const uint16_t NAME[] PROGMEM = {0x...};` -> big-endian words, checked against NAME_LEN."""
+    words = [int(w, 16) for w in re.findall(r"0x([0-9A-Fa-f]{4})", _c_block(_strip_comments(text), name))]
+    expected = _c_int_define(text, name + "_LEN")
+    if len(words) != expected:
+        raise ValueError(f"{name}: {len(words)} words, header says {expected}")
+    return b"".join(w.to_bytes(2, "big") for w in words)
 
 
 def render(data: dict) -> str:
@@ -318,20 +491,28 @@ def main() -> int:
         "dtc_db.json": parse_dtc_db(DTC_DB_H.read_text(encoding="utf-8")),
         "ecu_info.json": parse_ecu_info(ECU_INFO_H.read_text(encoding="utf-8")),
         "vin.json": parse_vin_data(VIN_DATA_H.read_text(encoding="utf-8")),
+        "outputs.json": {"_compact": True, **parse_outputs(REPO / "src")},
+        "procedures.json": {"_compact": True, **parse_procedures(REPO / "src")},
+        "special.json": {"_compact": True, **parse_ecm_special(REPO / "src")},
         "live_data.json": {"_compact": True, **parse_live_data(CONFIG_H.read_text(encoding="utf-8"),
                                                                 LIVE_JS.read_text(encoding="utf-8"))},
     }
+    algo = REPO / "src" / "modules" / "ecm"
+    outputs["ecm_seedkey_t1.bin"] = parse_seedkey_table(
+        (algo / "ecm_algo_data_t1.h").read_text(encoding="utf-8"), "ECM_SEEDKEY_TABLE1")
+    outputs["ecm_seedkey_t2.bin"] = parse_seedkey_table(
+        (algo / "ecm_algo_data.h").read_text(encoding="utf-8"), "ECM_SEEDKEY_TABLE")
     stale = []
     for filename, data in outputs.items():
         path = OUT_DIR / filename
-        content = render(data)
-        current = path.read_text(encoding="utf-8") if path.exists() else None
+        content = data if isinstance(data, bytes) else render(data).encode("utf-8")
+        current = path.read_bytes() if path.exists() else None
         if current == content:
             continue
         if args.check:
             stale.append(filename)
         else:
-            path.write_text(content, encoding="utf-8")
+            path.write_bytes(content)
             print(f"gen_tables: wrote {path.relative_to(REPO)}")
     if stale:
         print("gen_tables: out of date (run python/tools/gen_tables.py): " + ", ".join(stale), file=sys.stderr)

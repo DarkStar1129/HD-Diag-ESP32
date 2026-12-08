@@ -16,7 +16,9 @@ from collections.abc import Callable
 from ..live import _data
 
 CYCLE = 90.0                     # seconds per simulated ride loop
+MODES = {"ride": "Riding (90 s loop)", "idle": "Parked, engine idling", "engine_off": "Parked, ignition on, engine off"}
 GEAR_TOP_KMH = [0, 25, 42, 60, 78, 95, 200]   # upshift points (km/h) for gears 1..6
+MC_FULL_KPA = 3200.0             # master-cylinder pressure with the lever / pedal fully applied
 
 
 def _smooth(x: float) -> float:
@@ -26,15 +28,29 @@ def _smooth(x: float) -> float:
 
 
 class RideModel:
-    """Values of one simulated ride at the current time. Pass `clock` (seconds) to drive it from a test."""
+    """Values of one simulated ride at the current time. Pass `clock` (seconds) to drive it from a test.
+
+    `mode` (see MODES) parks the bike - stationary with the engine idling, or with the engine off - so output tests
+    that need a stationary bike or a stopped engine can be tried. `battery_offset` (volts) simulates a weak battery.
+
+    Brakes (for the guided ABS bleed): `front_brake` / `rear_brake` are the lever / pedal positions (0..1, the
+    master-cylinder pressure follows); `brake_pumping` has the operator pumping both, so the pressure swings.
+    `abs_pump` reports whether the ABS pump motor runs (the simulated ABS sets it).
+    """
 
     def __init__(self, clock: Callable[[], float] = time.monotonic, odometer_km: float = 12_345.678):
         self.clock = clock
+        self.mode = "ride"
+        self.battery_offset = 0.0
         self.start = clock()
         self.odometer_km = odometer_km
         self.trip_a_km = 152.4
         self.trip_b_km = 37.9
         self._last_t: float | None = None
+        self.front_brake = 0.0
+        self.rear_brake = 0.0
+        self.brake_pumping = False
+        self.abs_pump: Callable[[], bool] = lambda: False
 
     # ---- the ride profile -------------------------------------------------------------------------------------
     @staticmethod
@@ -55,13 +71,13 @@ class RideModel:
         t = self.clock() - self.start
         if self._last_t is not None:                     # distance since the last read (for odometer / trips)
             dt = min(max(t - self._last_t, 0.0), 5.0)
-            km = self.speed_at((t - dt / 2) % CYCLE)[0] * dt / 3600
+            km = self.speed_at((t - dt / 2) % CYCLE)[0] * dt / 3600 if self.mode == "ride" else 0.0
             self.odometer_km += km
             self.trip_a_km += km
             self.trip_b_km += km
         self._last_t = t
 
-        phase = t % CYCLE
+        phase = t % CYCLE if self.mode == "ride" else 5.0
         speed, mode = self.speed_at(phase)
         speed = max(speed, 0.0)
         gear = 0 if mode == "idle" else next(g for g in range(1, 7) if speed < GEAR_TOP_KMH[g])
@@ -79,10 +95,18 @@ class RideModel:
         engine_temp = 95 + 65 * warm + 3 * math.sin(t / 7)
         map_kpa = 32 + throttle * 1.15
         battery = 14.15 + 0.08 * math.sin(t * 0.7)
+        if self.mode == "engine_off":                         # not charging; nothing turning
+            rpm, throttle, battery = 0.0, 0.0, 12.6 + 0.02 * math.sin(t * 0.7)
+        battery += self.battery_offset
         blink = mode == "brake" and (t * 1.5) % 1 < 0.5        # left turn signal, 1.5 flashes per second
         braking = mode == "brake" or (mode == "idle" and phase > 80)
+        front_mc, rear_mc = (1400.0, 900.0) if braking and self.mode == "ride" else (0.0, 0.0)
+        front_mc = max(front_mc, self.front_brake * MC_FULL_KPA)
+        rear_mc = max(rear_mc, self.rear_brake * MC_FULL_KPA)
+        if self.brake_pumping:
+            front_mc = rear_mc = 1700 + 1500 * math.sin(t * 2 * math.pi * 1.2)
         o2 = 0.45 + 0.38 * math.sin(t * 2 * math.pi * 1.3)
-        return {
+        values = {
             # engine
             "battery_voltage": battery, "map_kpa": map_kpa, "map_volts": 0.6 + map_kpa * 0.045,
             "engine_temperature": engine_temp, "engine_temperature_sensor": 2.6 - engine_temp * 0.01,
@@ -107,8 +131,11 @@ class RideModel:
             "cruise_rolloff_input": 0,
             # ABS
             "front_wheel_speed": speed * 1.004, "rear_wheel_speed": speed, "rear_right_wheel_speed": speed,
-            "abs_ecu_module_voltage": battery - 0.2, "front_brake_switch": 1 if braking else 0,
-            "rear_brake_switch": 1 if braking else 0, "abs_enabled": 1,
+            "abs_ecu_module_voltage": battery - 0.2, "front_brake_switch": 1 if front_mc > 300 else 0,
+            "rear_brake_switch": 1 if rear_mc > 300 else 0, "abs_enabled": 1,
+            "front_master_cylinder_pressure": front_mc, "rear_master_cylinder_pressure": rear_mc,
+            "front_caliper_circuit_pressure": front_mc * 0.97, "rear_caliper_circuit_pressure": rear_mc * 0.97,
+            "pump_motor_status": 1 if self.abs_pump() else 0,
             # BCM
             "system_voltage": battery - 0.1, "fuel_pump": 1, "low_beam": 1, "run_position_lights": 1,
             "front_left_turn": 1 if blink else 0, "rear_left_turn": 1 if blink else 0,
@@ -121,6 +148,11 @@ class RideModel:
             "fuel_level_percent": max(5.0, 78 - t / 60), "battery_voltage_speedometer": battery - 0.15,
             "security_state": 1, "engine_run_switch": 1,
         }
+        if self.mode == "engine_off":
+            values.update({"injector_time_front": 0.0, "injector_time_rear": 0.0, "front_oxygen_sensor": 0.45,
+                           "rear_oxygen_sensor": 0.45, "idle_air_control_steps": 0, "run_mode_flag": 0,
+                           "spark_advance_front": 0.0, "spark_advance_rear": 0.0, "map_kpa": 98.0})
+        return values
 
 
 # ---- encoders (inverse of hd_diag.live) ----------------------------------------------------------------------

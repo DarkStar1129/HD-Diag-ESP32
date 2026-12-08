@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of HD-Diag-ESP32 (based on ESP32-HD by Henzulea Daniel) - see LICENSE.
-"""Command-line tool: read-only diagnostics and live data, plus clearing DTCs.
+"""Command-line tool: diagnostics, live data, clearing DTCs and output tests.
 
     hd-diag --adapter sim scan --dtc                  # simulated bike, no hardware
     hd-diag --adapter canable scan                    # CANable PRO, candleLight firmware
@@ -8,6 +8,11 @@
     hd-diag --adapter obdlink --port COM4 vin         # OBDLink EX
     hd-diag dtc lookup P0107                          # offline, no adapter needed
     hd-diag live ECM ABS --csv ride.csv               # live data, shown in the terminal and recorded
+    hd-diag outputs BCM                               # the output tests this module offers
+    hd-diag output BCM brake_light --seconds 5        # run one (Ctrl+C returns control at once)
+    hd-diag special speedo-cal --speedometer 105 --gps 100   # ECM speedometer calibration: read + suggestion
+    hd-diag special afv-reset                         # ECM air-fuel value reset (also tps-reset, clear-adaptations)
+    hd-diag procedure abs_bleed_front                 # guided ABS bleed (step by step, Ctrl+C stops)
 """
 from __future__ import annotations
 
@@ -24,7 +29,11 @@ from .dtc import DtcRecord, lookup_description
 from .ecu_info import read_ecu_info, read_vehicle
 from .live import supported_modules, to_display_units
 from .live_session import CsvRecorder, LiveSample, LiveSession
+from . import procedure as procedures
+from .output_session import OutputRefused, OutputSession, SpeedUnknown
+from .outputs import output_modules, profiles
 from .scan import scan
+from .special import EcmSpecial, SpecialRefused, suggest_speedo_cal
 from .connection import ADAPTER_KEYS, open_connection
 from .transport import PyCanTransport, TransportError
 from .uds import SESSION_EXTENDED, UdsClient, UdsError
@@ -32,14 +41,21 @@ from .uds import SESSION_EXTENDED, UdsClient, UdsError
 
 # ---- adapter handling -----------------------------------------------------------------------------------------
 @contextlib.contextmanager
-def open_client(args):
-    """Yield a UdsClient for the chosen adapter (the simulated bike runs while the client is open)."""
+def open_conn(args):
+    """Yield the Connection for the chosen adapter (the simulated bike runs while it is open)."""
     try:
         conn = open_connection(args.adapter, port=args.port, channel=args.channel, bitrate=args.bitrate,
-                               baud=args.baud, serial_log=args.serial_log)
+                               baud=args.baud, serial_log=args.serial_log, sim_mode=args.sim_mode)
     except ValueError as exc:
         raise SystemExit(f"--adapter {args.adapter}: {exc} - pass it with --port")
     with conn:
+        yield conn
+
+
+@contextlib.contextmanager
+def open_client(args):
+    """Yield a UdsClient for the chosen adapter."""
+    with open_conn(args) as conn:
         yield conn.client
 
 
@@ -253,6 +269,244 @@ def cmd_live(args) -> int:
     return 0
 
 
+# ---- output tests ---------------------------------------------------------------------------------------------
+def _output_module(name: str) -> str:
+    name = _module(name).name
+    if name not in output_modules():
+        raise SystemExit(f"{name} has no output tests - modules with tests: {', '.join(output_modules())}")
+    return name
+
+
+def _describe_kind(kind) -> str:
+    if kind.mode == "pulse":
+        how = f"pulse, {kind.delay_s} s"
+    elif kind.mode == "onoff":
+        how = "on/off"
+    else:
+        how = "steps " + " ".join(f"[{i}]{s.value}" for i, s in enumerate(kind.steps))
+    rule = {"running": ", engine running", "off": ", engine off"}.get(kind.engine, "")
+    return f"{how}{rule}"
+
+
+def _open_outputs(args, client) -> OutputSession:
+    session = OutputSession(client, _output_module(args.module))
+    session.identify()
+    if args.set is not None:
+        sets = profiles(session.name)
+        if not 0 <= args.set < len(sets):
+            raise SystemExit(f"--set must be 0..{len(sets) - 1} for {session.name}")
+        session.set_profile(args.set)
+    return session
+
+
+def cmd_outputs(args) -> int:
+    with open_client(args) as client:
+        session = _open_outputs(args, client)
+        sets = profiles(session.name)
+        if args.json:
+            _emit_json({"module": session.name, "id": session.ident,
+                        "test_set": session.profile.name if session.profile else None,
+                        "test_sets": [p.name for p in sets],
+                        "tests": [asdict(k) for k in session.kinds]})
+            return 0
+        print(f"{session.name} {session.ident or '(no ID read)'}: "
+              f"test set {session.profile.name if session.profile else 'none'}")
+        if session.profile is None:
+            print("The database has no tests for this module - choose a set with --set:")
+            for p in sets:
+                print(f"  --set {p.index}  {p.name} ({len(p.kinds)} tests)")
+            return 1
+        width = max(len(k.key) for k in session.kinds)
+        for kind in session.kinds:
+            print(f"  {kind.key:<{width}}  {kind.name} ({_describe_kind(kind)})")
+            if kind.warn:
+                print(f"  {'':<{width}}  ! {kind.warn}")
+        session.close()
+    return 0
+
+
+def cmd_output(args) -> int:
+    with open_client(args) as client:
+        session = _open_outputs(args, client)
+        try:
+            kind = session.kind(args.key)
+        except OutputRefused as exc:
+            raise SystemExit(f"{exc} - list them with: hd-diag outputs {session.name}")
+        if kind.warn:
+            print(f"Note: {kind.warn}", file=sys.stderr)
+        try:
+            print(session.start(kind.key, step=args.step, allow_unknown_speed=args.speed_unknown_ok), flush=True)
+        except SpeedUnknown as exc:
+            print(f"{exc}. If it is, run again with --speed-unknown-ok.", file=sys.stderr)
+            return 2
+        except OutputRefused as exc:
+            print(f"Not started: {exc}", file=sys.stderr)
+            session.close()
+            return 2
+        deadline = time.monotonic() + args.seconds if args.seconds else None
+        if kind.mode != "pulse":
+            print("Ctrl+C returns control to the module." + (f" Stopping after {args.seconds:g} s." if deadline
+                  else " The firmware time limit applies."), file=sys.stderr, flush=True)
+        try:
+            while kind.key in session.running and (deadline is None or time.monotonic() < deadline):
+                session.heartbeat()
+                for event in session.tick():
+                    print(event, flush=True)
+                time.sleep(0.1)
+        except KeyboardInterrupt:
+            print("", file=sys.stderr)
+        finally:
+            if kind.key in session.running:
+                print(session.stop(kind.key), flush=True)
+            session.close()
+    return 0
+
+
+# ---- special functions ------------------------------------------------------------------------------------------
+def cmd_special(args) -> int:
+    with open_client(args) as client, EcmSpecial(client) as ecm:
+        ecm.identify()
+        print(f"ECM {ecm.ident or '(no calibration ID read)'}: function set {ecm.profile.name}", file=sys.stderr)
+        try:
+            if args.special_command == "speedo-cal":
+                current = ecm.read_speedo_cal()
+                result = {"value": current}
+                if args.speedometer is not None or args.gps is not None:
+                    if args.speedometer is None or args.gps is None:
+                        raise SystemExit("give both --speedometer and --gps")
+                    result["suggested"] = suggest_speedo_cal(current, args.speedometer, args.gps)
+                if args.write is not None:
+                    result["reported"] = ecm.write_speedo_cal(args.write)
+                if args.json:
+                    _emit_json(result)
+                    return 0
+                print(f"Speedometer calibration value: {current}")
+                if "suggested" in result:
+                    print(f"Suggested value: {result['suggested']} (current x GPS / speedometer - an estimate; check "
+                          f"against GPS afterwards). Write it with: hd-diag special speedo-cal --write "
+                          f"{result['suggested']}")
+                if args.write is not None:
+                    print(ecm.message)
+            elif args.special_command == "tps-reset":
+                print(ecm.tps_reset())
+            elif args.special_command == "clear-adaptations":
+                print(ecm.clear_adaptations())
+            elif args.special_command == "afv-reset":
+                print(ecm.afv_reset(), flush=True)
+                try:
+                    while ecm.busy:
+                        for event in ecm.tick():
+                            print(event)
+                        time.sleep(0.2)
+                except KeyboardInterrupt:
+                    print("", file=sys.stderr)
+                    print(ecm.close())
+                    return 130
+        except SpecialRefused as exc:
+            print(f"Not done: {exc}", file=sys.stderr)
+            return 2
+    return 0
+
+
+GATE_POLL_S = 0.5              # the web UI's live-pressure poll
+
+
+def _sim_brake(conn, proc, gate: str, on: bool) -> None:
+    """Simulated bike only: work the brake lever / pedal so the gates can pass."""
+    ride = conn.ride
+    if ride is None:
+        return
+    lever = "rear_brake" if proc.rear else "front_brake"
+    if gate == "pumpwait":
+        ride.brake_pumping = on
+        if on:
+            print("[simulated bike] pumping the brake", file=sys.stderr)
+    elif on:
+        setattr(ride, lever, 1.0 if gate == "press" else 0.0)
+        print(f"[simulated bike] {'applying' if gate == 'press' else 'releasing'} the brake", file=sys.stderr)
+
+
+def _wait_gate(conn, proc, gate: str) -> bool:
+    """Poll the brake pressure until the gate passes; True = continue."""
+    _sim_brake(conn, proc, gate, True)
+    try:
+        if gate == "pumpwait":
+            watch = procedures.PumpWatch()
+            while not watch.complete and not watch.timed_out:
+                live = proc.live()
+                watch.update(live.mc_kpa, live.pump)
+                kpa = f"{live.mc_kpa:.0f} kPa" if live.mc_kpa is not None else "reading..."
+                print(f"\r  {watch.elapsed:5.0f} s  pressure {kpa:<10}  pump {watch.pump_text():<26}  "
+                      f"{'pumping OK' if watch.pumping else 'keep pumping'}   ", end="", file=sys.stderr, flush=True)
+                time.sleep(GATE_POLL_S)
+            print("", file=sys.stderr)
+            print("Pump cycle complete." if watch.complete else "Safety cap reached - stopping the pump.")
+            return True
+        gate_ = procedures.PressureGate(gate)
+        while not gate_.update(proc.live().mc_kpa):
+            print(f"\r  {gate_.hint(proc.live().mc_kpa):<70}", end="", file=sys.stderr, flush=True)
+            time.sleep(GATE_POLL_S)
+        print("", file=sys.stderr)
+        return True
+    finally:
+        _sim_brake(conn, proc, gate, False)
+
+
+def _ask(text: str) -> str:
+    try:
+        return input(text).strip().lower()
+    except EOFError:
+        return "q"
+
+
+def cmd_procedure(args) -> int:
+    if not args.id:
+        for p in procedures.procedures():
+            print(f"  {p.id:<16} {p.name}\n  {'':<16} {p.desc}")
+        return 0
+    try:
+        procedures.find(args.id)
+    except KeyError as exc:
+        raise SystemExit(str(exc.args[0]))
+    with open_conn(args) as conn:
+        proc = procedures.Procedure(conn.client, args.id)
+        print(f"{proc.proc.name}\n{proc.proc.desc}\nCtrl+C (or 'q') stops at any time and returns the module to "
+              f"the default session.\n")
+        try:
+            prompt = proc.start()
+            while not prompt.finished:
+                print(f"[{prompt.stage + 1}/{prompt.total}] {prompt.text}")
+                if prompt.gate:
+                    _wait_gate(conn, proc, prompt.gate)
+                    if prompt.gate == "pumpwait":
+                        if _ask("Press Enter to continue (q stops): ") == "q":
+                            prompt = proc.abort("operator stop")
+                            break
+                    prompt = proc.answer(True)
+                elif prompt.kind == "confirm":
+                    reply = _ask("  [y/n/q] ")
+                    if reply == "q":
+                        prompt = proc.abort("operator stop")
+                    else:
+                        prompt = proc.answer(reply.startswith("y"))
+                elif prompt.kind == "input":
+                    value = _ask(f"  value ({prompt.field}, q stops): ")
+                    prompt = proc.abort("operator stop") if value == "q" else proc.answer(True, value)
+                else:
+                    reply = _ask("  Enter continues, q stops: ")
+                    prompt = proc.abort("operator stop") if reply == "q" else proc.answer(True)
+        except KeyboardInterrupt:
+            print("", file=sys.stderr)
+            prompt = proc.abort("operator stop")
+        finally:
+            if proc.active:
+                proc.abort("exit")
+        print(prompt.text)
+        if args.log:
+            print("\n".join(proc.log), file=sys.stderr)
+        return 0 if prompt.kind == "done" else 2
+
+
 def cmd_selftest(_args) -> int:
     channel = f"hd-selftest-{uuid.uuid4().hex[:8]}"
     ecm = tables.module("ECM")
@@ -278,7 +532,7 @@ def cmd_selftest(_args) -> int:
 
 # ---- argument parsing -----------------------------------------------------------------------------------------
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="hd-diag", description="HD-Diag-ESP32 for a laptop - read-only diagnostics "
+    p = argparse.ArgumentParser(prog="hd-diag", description="HD-Diag-ESP32 for a laptop - diagnostics, output tests and special functions "
                                 "for 2014+ Harley-Davidson CAN bikes (bike on a stand, ignition on).")
     p.add_argument("--version", action="version", version=f"hd-diag {__version__}")
     p.add_argument("--adapter", choices=ADAPTER_KEYS, default="sim",
@@ -290,6 +544,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--baud", type=int, default=115200, help="serial speed for obdlink (default 115200)")
     p.add_argument("--serial-log", help="obdlink: append the whole adapter conversation to this file")
     p.add_argument("--json", action="store_true", help="machine-readable output")
+    p.add_argument("--sim-mode", choices=["ride", "idle", "engine_off"], default="ride",
+                   help="simulated bike only: riding (default), parked with the engine idling, or engine off")
     sub = p.add_subparsers(dest="command", required=True)
 
     sub.add_parser("adapter", help="open the adapter and show what it is").set_defaults(func=cmd_adapter)
@@ -329,6 +585,38 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--no-redraw", action="store_true", help="print each reading below the last instead of "
                    "redrawing the screen")
     s.set_defaults(func=cmd_live)
+
+    s = sub.add_parser("outputs", help="list a module's output tests (the set its software supports)")
+    s.add_argument("module", help=", ".join(output_modules()))
+    s.add_argument("--set", type=int, help="use this test set instead of the automatic choice (see the list)")
+    s.set_defaults(func=cmd_outputs)
+    s = sub.add_parser("output", help="run one output test - it starts at once; Ctrl+C returns control")
+    s.add_argument("module", help=", ".join(output_modules()))
+    s.add_argument("key", help="test key from 'hd-diag outputs MODULE'")
+    s.add_argument("--seconds", type=float, help="on/off and stepped tests: stop after this long "
+                   "(default: until Ctrl+C; the firmware limits of 60 s / 120 s always apply)")
+    s.add_argument("--step", type=int, help="stepped tests: go to this step (index from the list)")
+    s.add_argument("--set", type=int, help="use this test set instead of the automatic choice")
+    s.add_argument("--speed-unknown-ok", action="store_true",
+                   help="ABS: start even if no module reports wheel speed (you confirm the bike is stationary)")
+    s.set_defaults(func=cmd_output)
+
+    sp = sub.add_parser("special", help="ECM special functions: speedometer calibration, TPS / AFV reset")
+    spc = sp.add_subparsers(dest="special_command", required=True)
+    s = spc.add_parser("speedo-cal", help="read the speedometer calibration (and suggest / write a new value)")
+    s.add_argument("--speedometer", type=float, help="speed the speedometer showed")
+    s.add_argument("--gps", type=float, help="real speed (GPS) at the same time")
+    s.add_argument("--write", type=int, help="write this calibration value (500..5000)")
+    spc.add_parser("tps-reset", help="TPS reset / throttle relearn (then cycle the ignition)")
+    spc.add_parser("afv-reset", help="reset the adaptive air-fuel values (takes ~10 s, keep the ignition on)")
+    spc.add_parser("clear-adaptations", help="clear the ECM's adaptations (also clears its trouble codes)")
+    sp.set_defaults(func=cmd_special)
+
+    s = sub.add_parser("procedure", help="guided ABS procedures (bleed, complete installation) - lists them "
+                                         "without an id")
+    s.add_argument("id", nargs="?", help=", ".join(procedures.OFFERED))
+    s.add_argument("--log", action="store_true", help="print every request and reply at the end")
+    s.set_defaults(func=cmd_procedure)
 
     sub.add_parser("selftest", help="end-to-end test against a simulated ECM (no hardware)").set_defaults(
         func=cmd_selftest)

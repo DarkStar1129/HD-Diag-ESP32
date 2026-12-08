@@ -32,8 +32,11 @@ def test_unknown_did_is_a_negative_response(client):
 
 def test_unsupported_service(client):
     with pytest.raises(NegativeResponse) as err:
-        client.request(ECM, b"\x31\x01\xFF\x00")
+        client.request(ECM, b"\x85\x02")                    # ControlDTCSetting: not simulated
     assert err.value.nrc == 0x11
+    with pytest.raises(NegativeResponse) as err:              # output control outside the extended session
+        client.request(ECM, b"\x2F\x05\x01\x03\x20\x20")
+    assert err.value.nrc == 0x7F
 
 
 def test_read_and_clear_dtcs(client, sim_ecm):

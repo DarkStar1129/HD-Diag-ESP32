@@ -110,7 +110,7 @@ def test_session_polls_the_simulated_bike(bike_client, bike):
     session = LiveSession(bike_client, modules, clock=clock)
     layouts = session.identify()
     assert {n: lay.family for n, lay in layouts.items()} == {
-        "ECM": "TC_ETC", "ABS": "B", "BCM": "E", "SPEEDO": "SPDO-E", "SCM": "SCM-A"}
+        "ECM": "TC_ETC", "ABS": "C", "BCM": "E", "SPEEDO": "SPDO-E", "SCM": "SCM-A"}
     sample = session.poll()
     assert not sample.errors and set(sample.frames) == {"ECM", "ABS", "BCM", "SPEEDO", "SCM"}
     assert 14.0 < sample.frames["ECM"].get("battery_voltage").value < 14.4

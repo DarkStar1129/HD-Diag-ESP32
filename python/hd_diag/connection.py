@@ -53,10 +53,13 @@ def adapter_choice(key: str) -> AdapterChoice:
 class Connection:
     """An open adapter plus a UdsClient on it. Close it when done (it also stops the simulated bike)."""
 
-    def __init__(self, adapter: str, client: UdsClient, stack: contextlib.ExitStack, description: str):
+    def __init__(self, adapter: str, client: UdsClient, stack: contextlib.ExitStack, description: str,
+                 ride=None, sim_modules=None):
         self.adapter = adapter
         self.client = client
         self.description = description
+        self.ride = ride                        # simulated bike only: its RideModel (set .mode to park it)
+        self.sim_modules = sim_modules or {}    # simulated bike only: name -> SimModule
         self._stack = stack
 
     @property
@@ -75,19 +78,26 @@ class Connection:
 
 
 def open_connection(adapter: str, port: str | None = None, channel=None, bitrate: int = 500_000,
-                    baud: int = 115200, serial_log: str | None = None) -> Connection:
-    """Open the chosen adapter. Raises ValueError for missing settings, TransportError if the adapter fails."""
+                    baud: int = 115200, serial_log: str | None = None, sim_mode: str = "ride") -> Connection:
+    """Open the chosen adapter. Raises ValueError for missing settings, TransportError if the adapter fails.
+    `sim_mode` (simulated bike only): "ride", "idle" (parked, engine idling) or "engine_off"."""
     choice = adapter_choice(adapter)
+    ride, sim_modules = None, {}
     if choice.needs_port and not port:
         raise ValueError(f"{choice.label} needs a serial port (e.g. COM5 on Windows, /dev/ttyACM0 on Linux)")
     stack = contextlib.ExitStack()
     try:
         if adapter == "sim":
             from .sim import SimBus, default_bike
+            from .sim.ride import MODES, RideModel
+            if sim_mode not in MODES:
+                raise ValueError(f"unknown simulator mode {sim_mode!r} (choose {', '.join(MODES)})")
+            ride = RideModel()
+            ride.mode = sim_mode
             sim_channel = f"hd-sim-{uuid.uuid4().hex[:8]}"
             sim = stack.enter_context(SimBus(interface="virtual", channel=sim_channel))
-            for module in default_bike():
-                sim.add(module)
+            for module in default_bike(ride):
+                sim_modules[module.module.name] = sim.add(module)
             transport = stack.enter_context(PyCanTransport(interface="virtual", channel=sim_channel))
             description = "Simulated bike"
         elif adapter == "canable":
@@ -107,7 +117,7 @@ def open_connection(adapter: str, port: str | None = None, channel=None, bitrate
     except BaseException:
         stack.close()
         raise
-    return Connection(adapter, UdsClient(transport), stack, description)
+    return Connection(adapter, UdsClient(transport), stack, description, ride, sim_modules)
 
 
 def serial_ports() -> list[tuple[str, str]]:

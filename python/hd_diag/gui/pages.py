@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of HD-Diag-ESP32 (based on ESP32-HD by Henzulea Daniel) - see LICENSE.
-"""The GUI's pages. Working: Connection, Modules, ECU Info, Trouble Codes, Live Data (live_page.py), Settings.
-Placeholders (clearly marked): Output Tests, Special Functions, Security & Key Fobs - they arrive in later phases."""
+"""The GUI's pages. Working: Connection, Modules, ECU Info, Trouble Codes, Live Data (live_page.py), Output Tests
+(outputs_page.py), Special Functions (special_page.py), Settings. Placeholder (clearly marked): Security & Key Fobs."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -60,6 +60,9 @@ class Page(QWidget):
 
     def on_shown(self) -> None:
         """Called when the page becomes visible."""
+
+    def on_hidden(self) -> None:
+        """Called when another page is shown instead."""
 
 
 def module_combo(include_all: bool = False) -> QComboBox:
@@ -438,34 +441,6 @@ class PlaceholderPage(Page):
 
     def build_preview(self) -> None:
         """Greyed-out preview of the planned layout."""
-
-
-class OutputsPage(PlaceholderPage):
-    title = "Output Tests"
-    subtitle = "Switch outputs on the bike for testing - fans, relays, fuel pump, lamps, ABS pump."
-    badge = "PLACEHOLDER"
-    phase = "Phase 4"
-    blurb = ("Output tests will use every safety rule from the ESP32 tool: a fresh wheel-speed check before anything "
-             "switches on (with a warning if speed can't be read), automatic switch-off if this window stops "
-             "responding for 4 seconds, a 60-second limit per output, and everything returned to the modules "
-             "if the app is closed or crashes.")
-
-    def build_preview(self):
-        table = make_table(["Output", "Module", "Type", "State"], stretch_column=0)
-        set_rows(table, [["Cooling fan", "ECM", "On / off", "-"], ["Fuel pump", "ECM", "Pulse", "-"],
-                         ["Check-engine lamp", "ECM", "On / off", "-"], ["ABS pump motor", "ABS", "Pulse", "-"]])
-        table.setEnabled(False)
-        table.setMinimumHeight(190)
-        self.content.addWidget(table)
-
-
-class SpecialFunctionsPage(PlaceholderPage):
-    title = "Special Functions"
-    subtitle = "Service routines per module."
-    badge = "PLACEHOLDER"
-    phase = "Phases 4 and 5"
-    blurb = ("Idle relearn, TPS reset, speedometer calibration, TPMS sensor IDs, configuration options, and the "
-             "guided ABS brake bleed with live brake-pressure feedback - as in the ESP32 tool.")
 
 
 class SecurityPage(PlaceholderPage):
