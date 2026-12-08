@@ -12,6 +12,7 @@ follows the formats the firmware expects, but a real bike can still behave diffe
 """
 from .bus import SimBus
 from .module import SimModule, StoredDtc
-from .presets import SimAbs, SimBcm, SimEcm, SimScm, SimSpeedo, default_bike
+from .presets import SimAbs, SimBcm, SimEcm, SimHandControl, SimRadio, SimScm, SimSpeedo, default_bike
 
-__all__ = ["SimBus", "SimModule", "StoredDtc", "SimEcm", "SimAbs", "SimBcm", "SimSpeedo", "SimScm", "default_bike"]
+__all__ = ["SimBus", "SimModule", "StoredDtc", "SimEcm", "SimAbs", "SimBcm", "SimSpeedo", "SimScm", "SimRadio",
+           "SimHandControl", "default_bike"]

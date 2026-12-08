@@ -10,7 +10,8 @@ air-fuel value (AFV) reset and clear adaptations.
         ecm.afv_reset()                        # timed: call tick() until busy is False
 
 Which functions a calibration has comes from special.json (generated from ecm_special_data.h by
-tools/gen_tables.py). Configuration bits, idle speed and pairing are not offered yet.
+tools/gen_tables.py). Idle speed (engine running) and configuration bits (F1E8, backed up before the first change,
+verified, restorable) are here too. Pairing comes with the anti-theft functions.
 """
 from __future__ import annotations
 
@@ -24,11 +25,14 @@ from importlib import resources
 from . import live
 from .ecu_session import EcuSession, Refused
 from .text import clean_ascii
-from .uds import UdsError
+from .uds import NegativeResponse, UdsError
 
 ENGINE_RUNNING = 150           # ECMS_ENGINE_RUNNING (rpm)
 CAL_DIDS = (0xF193, 0xF1ED)    # HD_DID_CALIBRATION_F193, HD_DID_CALIBRATION_ID
 SPEEDO_DID = 0x0100
+IDLE_DID = 0x0101
+CFG_DID = 0xF1E8               # configuration block
+CFG_MAX = 56                   # ECMS_CFG_MAX: largest block that can be written back
 TPS_RESET = "2F05080301"
 CLEAR_ADAPTATIONS = "14FFFFFF"
 
@@ -86,6 +90,24 @@ def ecm_profile_index(ident: str | None) -> int:
     return choice
 
 
+def idle_from_byte(b: int) -> int:
+    """idleFromByte(): rpm from DID 0x0101."""
+    return b * 8 + 1000 if b < 0x83 else (b - 0x83) * 8
+
+
+def snap_idle(value: int, kind: SpecialKind) -> int:
+    """To the database's step (8 rpm), as the firmware rounds it."""
+    value = kind.vmin + (value - kind.vmin + kind.step // 2) // kind.step * kind.step
+    return min(value, kind.vmax)
+
+
+@dataclass(frozen=True)
+class CfgBitState:
+    enabled: bool
+    changed: bool                  # differs from the backup taken before the first change
+    block: bytes
+
+
 def suggest_speedo_cal(current: int, speedometer: float, gps: float) -> int:
     """The web UI's estimate: current x GPS / speedometer (the database has no formula)."""
     if current <= 0 or speedometer <= 0 or gps <= 0:
@@ -105,6 +127,7 @@ class EcmSpecial(EcuSession):
         self.busy_name = ""
         self.busy_until: float | None = None
         self._layout: live.Layout | None = None
+        self.cfg_backup: bytes | None = None
 
     def __enter__(self):
         return self
@@ -132,6 +155,21 @@ class EcmSpecial(EcuSession):
         self.manual_profile = index is not None
         self.profile = profiles()[ecm_profile_index(self.ident) if index is None else index]
         return self.profile
+
+    def cfg_kinds(self) -> list[SpecialKind]:
+        """The configuration bits this calibration offers (each once)."""
+        seen, kinds = set(), []
+        for k in self.profile.kinds:
+            if k.type == "cfgbit" and k.key not in seen:
+                seen.add(k.key)
+                kinds.append(k)
+        return kinds
+
+    def cfg_kind(self, key: str) -> SpecialKind:
+        kind = next((k for k in self.cfg_kinds() if k.key == key), None)
+        if kind is None:
+            raise self._refuse(f"Not available for this calibration (profile {self.profile.name})")
+        return kind
 
     def kind(self, type_: str) -> SpecialKind:
         kind = self.profile.first(type_)
@@ -207,6 +245,124 @@ class EcmSpecial(EcuSession):
         self._finish(f"Speedometer calibration set to {value}"
                      + (f" (ECU reports {reported})" if reported is not None else ""))
         return reported
+
+    # ---- idle speed -------------------------------------------------------------------------------------------
+    def read_idle(self) -> int:
+        self.kind("idle")
+        try:
+            data = self.client.read_did(self.module, IDLE_DID)
+        except UdsError:
+            data = b""
+        if not data:
+            raise self._refuse("Reading idle speed failed")
+        value = idle_from_byte(data[0])
+        self._say(f"Idle speed {value} rpm")
+        return value
+
+    def write_idle(self, value: int) -> int | None:
+        """Only with the engine running. Rounded to the 8 rpm step; returns what the ECM reports afterwards."""
+        kind = self.kind("idle")
+        self._not_busy()
+        if self.read_rpm() is None:
+            raise self._refuse("No engine data from ECM")
+        if not self.engine_running:
+            raise self._refuse("Idle speed adjustment can be changed only with engine running")
+        if not kind.vmin <= value <= kind.vmax:
+            raise self._refuse(f"Idle speed out of range ({kind.vmin}..{kind.vmax} rpm)")
+        value = snap_idle(value, kind)
+        self._run(bytes((0x2E, IDLE_DID >> 8, IDLE_DID & 0xFF, int((value - 1000) / 8) & 0xFF)), "Idle speed write")
+        try:
+            data = self.client.read_did(self.module, IDLE_DID)
+            reported = idle_from_byte(data[0]) if data else None
+        except UdsError:
+            reported = None
+        self._finish(f"Idle speed set to {value} rpm" + (f" (ECU reports {reported} rpm)" if reported is not None else ""))
+        return reported
+
+    # ---- configuration bits (F1E8) ----------------------------------------------------------------------------
+    def _read_cfg(self) -> bytes:
+        reply = None
+        for _ in range(3):
+            try:
+                reply = self.client.read_did(self.module, CFG_DID)
+                break
+            except NegativeResponse:
+                raise self._refuse("Reading configuration (F1E8) failed - rejected") from None
+            except UdsError:
+                continue
+        if reply is None:
+            raise self._refuse("Reading configuration (F1E8) failed - no response after retries")
+        if not 0 < len(reply) <= CFG_MAX:
+            raise self._refuse(f"Configuration block has an unexpected length ({len(reply) + 3})")
+        return bytes(reply)
+
+    def _write_cfg(self, block: bytes) -> None:
+        self._request(bytes((0x2E, CFG_DID >> 8, CFG_DID & 0xFF)) + block, "Writing configuration")
+
+    def read_cfgbit(self, key: str) -> CfgBitState:
+        kind = self.cfg_kind(key)
+        block = self._read_cfg()
+        if kind.pos >= len(block):
+            raise self._refuse(f"Configuration block is too short ({len(block)} bytes) for this function")
+        enabled = block[kind.pos] & kind.mask == kind.mask
+        backup = self.cfg_backup
+        changed = (backup is not None and kind.pos < len(backup)
+                   and (backup[kind.pos] & kind.mask == kind.mask) != enabled)
+        self._say(f"{kind.name} is {'enabled' if enabled else 'disabled'}")
+        return CfgBitState(enabled, changed, block)
+
+    def write_cfgbit(self, key: str, enable: bool) -> str:
+        """Back up the block before the first change, write the whole block, read it back; on a mismatch the
+        previous block is written back."""
+        kind = self.cfg_kind(key)
+        self._not_busy()
+        word = "enabled" if enable else "disabled"
+        try:
+            self._open_secured()
+            block = self._read_cfg()
+            if kind.pos >= len(block):
+                raise self._refuse(f"Configuration block is too short ({len(block)} bytes) for this function")
+            if self.cfg_backup is None:
+                self.cfg_backup = block
+            new = bytearray(block)
+            new[kind.pos] = new[kind.pos] | kind.mask if enable else new[kind.pos] & ~kind.mask & 0xFF
+            if bytes(new) == block:
+                return self._finish(f"{kind.name} is already {word}")
+            self._write_cfg(bytes(new))
+            try:
+                ok = self._read_cfg() == bytes(new)
+            except SpecialRefused:
+                ok = False
+            if not ok:
+                try:
+                    self._write_cfg(block)
+                    back = "previous configuration written back"
+                except SpecialRefused:
+                    back = "could NOT write the previous configuration back"
+                raise self._refuse(f"Verification failed after writing {kind.name} - {back}")
+        except Refused:
+            self._end_session()
+            raise
+        return self._finish(f"{kind.name} {word} and verified (cycle ignition to apply)")
+
+    def restore_cfg(self) -> str:
+        if self.cfg_backup is None:
+            raise self._refuse("No saved configuration - nothing was changed in this session")
+        self._not_busy()
+        try:
+            self._open_secured()
+            self._write_cfg(self.cfg_backup)
+            try:
+                ok = self._read_cfg() == self.cfg_backup
+            except SpecialRefused:
+                ok = False
+        except Refused:
+            self._end_session()
+            raise
+        if not ok:
+            self._end_session()
+            raise self._refuse("Restore written but verification failed")
+        return self._finish("Original configuration restored and verified")
 
     # ---- resets -----------------------------------------------------------------------------------------------
     def tps_reset(self) -> str:

@@ -5,9 +5,10 @@ USB adapter and an OBD2-to-Harley 6-pin cable. It reuses this repository's knowl
 database, ECU-information items, live-data layouts, output tests, special functions, seed/key algorithms and the
 safety rules - so the two tools stay in step.
 
-> **Status: Phase 4 (output tests and special functions) + desktop GUI.** The `hd-diag` command and the `hd-diag-gui`
+> **Status: Phase 4b (configuration options) + desktop GUI.** The `hd-diag` command and the `hd-diag-gui`
 > app can scan for modules, read ECU identification and the VIN, read / clear trouble codes, show and record live
-> data, run output tests, calibrate the speedometer, reset TPS / air-fuel values and guide an ABS bleed - tested
+> data, run output tests, calibrate the speedometer, set idle speed and engine configuration bits, reset TPS /
+> air-fuel values, guide an ABS bleed, and change BCM, instrument-cluster, radio and hand-control options - tested
 > against simulated modules only. **Nothing here has been used on a real adapter or motorcycle yet.**
 
 ## Install
@@ -20,8 +21,8 @@ pip install -e "python[dev]"          # add ,canable  ->  "python[dev,canable]" 
 
 ## Try it without hardware
 
-`--adapter sim` (the default) runs a simulated bike - ECM, ABS, BCM, speedometer and security module with made-up
-data - inside the program:
+`--adapter sim` (the default) runs a simulated bike - ECM, ABS, BCM, speedometer, security module, radio and hand
+controls with made-up data - inside the program:
 
 ```bash
 hd-diag scan --dtc               # which modules answer, and their trouble codes
@@ -37,6 +38,11 @@ hd-diag output ECM fan_a --seconds 5     # run one (starts at once; Ctrl+C retur
 hd-diag special speedo-cal --speedometer 105 --gps 100   # speedometer calibration: current value + suggestion
 hd-diag special speedo-cal --write 1752  # write it (read back afterwards)
 hd-diag special afv-reset        # also: tps-reset, clear-adaptations
+hd-diag special idle --write 1000        # idle speed (engine running)
+hd-diag special cfgbit side_stand_switch --enable   # ECM configuration bit (lists them without a name)
+hd-diag config bcm               # configuration options with current values (also: speedo, radio, hc)
+hd-diag config speedo odometer_unit Km   # change one (read back and verified)
+hd-diag config hc right          # cruise switch on the right grip, push-to-talk on the left
 hd-diag procedure abs_bleed_front        # guided ABS bleed, step by step (the simulated bike works the brake)
 hd-diag selftest                 # quick end-to-end check
 cd python && python -m pytest    # the test suite
@@ -62,9 +68,11 @@ Pick **Simulated bike** on the Connection page to try it without hardware.
 | ![Trouble codes](docs/screenshots/05-trouble-codes.png) Read / clear trouble codes (clearing asks first), offline lookup | ![Connection](docs/screenshots/02-connection-connected.png) Adapter choice and connection |
 | ![Live data](docs/screenshots/06-live-data.png) Live data: main values as tiles, several modules at once | ![Live data values](docs/screenshots/06b-live-data-values.png) Charts of chosen values (double-click a value) and the full list |
 | ![Output tests](docs/screenshots/07-output-tests.png) Output tests: the module's own test set, live state and time limits | ![Special functions](docs/screenshots/08-special-functions.png) Speedometer calibration with a suggested value, TPS / AFV reset |
-| ![ABS bleed](docs/screenshots/09-abs-bleed.png) Guided ABS bleed: live brake pressure and the pump-pulse count | |
+| ![ABS bleed](docs/screenshots/09-abs-bleed.png) Guided ABS bleed: live brake pressure and the pump-pulse count | ![Engine configuration](docs/screenshots/08b-engine-configuration.png) Idle speed and engine configuration bits (saved, verified, restorable) |
+| ![Configuration](docs/screenshots/09b-configuration.png) Configuration options of the BCM, cluster, radio and hand controls | |
 
-Working now: **Connection, Modules, ECU Info, Trouble Codes, Live Data, Output Tests, Special Functions, Settings**.
+Working now: **Connection, Modules, ECU Info, Trouble Codes, Live Data, Output Tests, Special Functions,
+Configuration, Settings**.
 **Security & Key Fobs** is a placeholder marked *soon* (Phase 5). Every bike operation runs in the background (the
 window never freezes), one at a time, and is listed in the Activity log. While live data, output tests or a guided
 procedure run, other bike operations wait. Screenshots come from `tools/gui_screenshots.py`, which drives the app
@@ -74,7 +82,7 @@ against the simulated bike.
 
 Bike on a stand, ignition **on**, engine off unless a test says otherwise. Connect laptop -> adapter ->
 OBD2-to-Harley cable -> the bike's 6-pin diagnostic connector. Reading (scan, ECU info, codes, live data) changes
-nothing. **Output tests, special functions and procedures do act on the bike** - fans, relays, lamps, the throttle,
+nothing. **Output tests, special functions, configuration changes and procedures do act on the bike** - fans, relays, lamps, the throttle,
 ABS solenoids and pump, calibration values. They start as soon as their button is pressed; the firmware's safety
 rules (below) still apply, but using them sensibly is up to you.
 
@@ -109,8 +117,31 @@ exactly as in the firmware (or by hand when the database has no rule for it). Th
   stops the procedure and returns the ABS to its default session. On the simulated bike, *Hold brake* / *Pump brake*
   buttons stand in for your hand.
 
-Not yet: configuration options (ECM / BCM option bits), idle-speed adjustment and the security-module pairing - they
-come with Phase 4b / 5.
+* **Idle speed (ECM DID 0x0101):** 592..2000 rpm in steps of 8, only with the engine running; read back afterwards.
+* **Engine configuration (ECM DID 0xF1E8):** the option bits this calibration has (exhaust actuator, ACR, side stand
+  switch, EITMS, fans, cruise...). The whole block is saved before the first change; every change is read back and,
+  if it does not match, the previous block is written back. *Restore original* writes the saved block. Cycle the
+  ignition to apply.
+
+Security-module pairing comes with the anti-theft functions (Phase 5).
+
+## Configuration options
+
+The **Configuration** page (and `hd-diag config`) offers the firmware's configuration options:
+
+* **BCM** - lighting (turn signals, fog lamps, run lighting), fitted equipment (sidecar, ABS, radio, power locks,
+  telematics), service mode, keyless ignition... (one byte per option; auto-arm belongs to the anti-theft functions).
+* **Instrument cluster** - ABS telltale, odometer unit, TPMS display, parking brake, two wheels / trike.
+* **Radio** - speaker set, region, CB, navigation, intercom, Bluetooth, tuners...; the option set (classic Boom!Box
+  or GTS) is chosen from the radio's part number, or by hand.
+* **Hand controls** - which grip has the cruise switch (push-to-talk moves to the other). Written to both hand
+  controls, each with the selector scheme its part number uses.
+
+*Read all* shows each option's current value. *Apply* reads the option's byte, changes only its bits, writes the block
+back and reads it again; if the value did not take, the old value is written back. *Restore* puts back the value
+first read in this session. Options the firmware marks with a warning (for example *Remote immobilization*, which can
+disable the motorcycle) ask before writing. Each operation opens the extended session, unlocks the module if it asks
+(BCM, cluster, hand-control and radio keys ported from the firmware), and returns it to its default session.
 
 ## Live data
 
@@ -160,7 +191,7 @@ SCM's 7D0/7D8 IDs, and how the adapter reports "response pending").
 
 | Path | What it is |
 |---|---|
-| `tools/gen_tables.py` | Generates `hd_diag/data/*.json` / `*.bin` from the firmware headers (`src/core/config.h`, `src/diagnostics/hd_dtc_db.h`, `src/diagnostics/ecu_info_data.h`, `src/diagnostics/vin_data.h`), the web UI's live-data labels (`web_src/js/04-live-inputs.js`), the output-test tables (`src/modules/*/*_outputs_data.h`), the ECM seed/key tables, the guided procedures (`src/core/proc_tables.h`) and the ECM special functions (`src/modules/ecm/ecm_special_data.h`). The firmware headers are the single source of truth; CI fails if the JSON is stale. **Run it after changing those headers.** |
+| `tools/gen_tables.py` | Generates `hd_diag/data/*.json` / `*.bin` from the firmware headers (`src/core/config.h`, `src/diagnostics/hd_dtc_db.h`, `src/diagnostics/ecu_info_data.h`, `src/diagnostics/vin_data.h`), the web UI's live-data labels (`web_src/js/04-live-inputs.js`), the output-test tables (`src/modules/*/*_outputs_data.h`), the ECM and BCM seed/key tables, the guided procedures (`src/core/proc_tables.h`), the ECM special functions (`src/modules/ecm/ecm_special_data.h`) and the configuration options (`src/modules/{bcm,spdo,rad}/*_special_data.h`). The firmware headers are the single source of truth; CI fails if the JSON is stale. **Run it after changing those headers.** |
 | `hd_diag/tables.py` | Loads the generated data: modules, service and DID IDs, DTC descriptions, ECU-info items. |
 | `hd_diag/transport/` | The adapter interface (`Transport`); `PyCanTransport` (any python-can interface + ISO-TP via can-isotp, framed like the firmware: 8-byte frames padded with 0x00, Flow Control `30 00 00`); `StnTransport` (OBDLink EX and other STN/ELM327 adapters: text commands over USB serial, ISO-TP reassembled here). |
 | `hd_diag/uds.py` | Small UDS client: sessions, tester present, response-pending (NRC 0x78) waits, read DID, read/clear DTCs, readable negative-response errors. |
@@ -169,13 +200,14 @@ SCM's 7D0/7D8 IDs, and how the adapter reports "response pending").
 | `hd_diag/live.py`, `live_session.py` | Live data: layout rules and DID 0x0200 decoders (ports of `classify*CalibrationId` and `parse*Inputs0200`), unit conversion; polling several modules with TesterPresent keep-alive; CSV recording. |
 | `hd_diag/outputs.py`, `output_session.py` | Output-test catalogue (every test per module, the test sets and the rule that picks one) and the engine that runs them with the firmware's interlocks. |
 | `hd_diag/security.py`, `ecu_session.py` | Seed/key for the ECM, speedometer and ABS (ports of `ecm_algo.cpp`, `spdo_algo.cpp`, `abs_algo.cpp`); extended session, unlock, keep-alive and the return to the default session, shared by everything that changes the bike. |
-| `hd_diag/special.py`, `procedure.py` | ECM special functions (port of `ecm_special.cpp`) and the guided-procedure engine (port of `proc_runner.cpp`) with the web UI's brake-pressure and pump gates. |
+| `hd_diag/special.py`, `procedure.py` | ECM special functions incl. idle speed and configuration bits (port of `ecm_special.cpp`) and the guided-procedure engine (port of `proc_runner.cpp`) with the web UI's brake-pressure and pump gates. |
+| `hd_diag/config.py` | Configuration options: the BCM engine (`bcm_special.cpp`), the block engine for cluster and radio (`cfg_special.cpp`), and the hand controls' cruise side (`lhc_special.cpp` / `rhc_special.cpp`). |
 | `hd_diag/scan.py` | Which modules answer (each module asked directly, so it works on every adapter). |
 | `hd_diag/cli.py` | The `hd-diag` command. |
 | `hd_diag/connection.py` | Opening an adapter - shared by the command line and the GUI. |
-| `hd_diag/gui/` | The desktop app (PySide6): `main_window.py` (top bar, sidebar, activity log, background tasks), `pages.py`, `live_page.py` (tiles, charts, value list, CSV), `outputs_page.py`, `special_page.py` (functions and the procedure dialog), `theme.py` (dark theme, orange accent). |
-| `hd_diag/sim/` | Simulated modules (ECM, ABS, BCM, speedometer, security module) that answer output tests, security access, writes and the ABS bleed (brake pressures, pump pulses), with a simulated ride for live data (`ride.py`) on a CAN bus - virtual now; on a real bus later via the CANable, e.g. to act as a bike for the ESP32 firmware - plus an emulated OBDLink/STN adapter. Simulated data is synthetic. |
-| `tests/` | Tables vs. firmware; **parity tests that compile the firmware's own C++** (VIN decoder, ECU-info decoding, ASCII cleaning, live-data decoders and layout rules, output-test tables and test-set rules, every seed of the seed/key algorithms, the procedure and special-function tables) and compare thousands of inputs with the Python ports; DTC decoding; client <-> simulated bike over a virtual CAN bus and over the emulated OBDLink; the raw frame format; the CLI. |
+| `hd_diag/gui/` | The desktop app (PySide6): `main_window.py` (top bar, sidebar, activity log, background tasks), `pages.py`, `live_page.py` (tiles, charts, value list, CSV), `outputs_page.py`, `special_page.py` (functions and the procedure dialog), `config_page.py`, `theme.py` (dark theme, orange accent). |
+| `hd_diag/sim/` | Simulated modules (ECM, ABS, BCM, speedometer, security module, radio, both hand controls) that answer output tests, security access, configuration writes and the ABS bleed (brake pressures, pump pulses), with a simulated ride for live data (`ride.py`) on a CAN bus - virtual now; on a real bus later via the CANable, e.g. to act as a bike for the ESP32 firmware - plus an emulated OBDLink/STN adapter. Simulated data is synthetic. |
+| `tests/` | Tables vs. firmware; **parity tests that compile the firmware's own C++** (VIN decoder, ECU-info decoding, ASCII cleaning, live-data decoders and layout rules, output-test tables and test-set rules, every seed of the seed/key algorithms, the procedure, special-function and configuration tables) and compare thousands of inputs with the Python ports; DTC decoding; client <-> simulated bike over a virtual CAN bus and over the emulated OBDLink; the raw frame format; the CLI. |
 
 ## Plan
 
@@ -187,7 +219,7 @@ SCM's 7D0/7D8 IDs, and how the adapter reports "response pending").
 | **GUI** - done (simulator) | Desktop app with every finished phase; a placeholder for security | Simulator, headless GUI tests |
 | **3. Web UI** | Optional: serve the existing ESP32 web UI from the laptop (same `/api/...` endpoints), e.g. for a phone or tablet | Simulator in a browser |
 | **4. Outputs and special functions** - done (simulator) | Output tests with every firmware safety rule (engine / battery / wheel-speed interlocks, "speed unknown" confirmation, 4 s operator deadman, time limits, cleanup on exit / Ctrl+C / crash); speedometer calibration, TPS / AFV reset, clear adaptations; guided ABS bleed and ABS complete installation | Simulator incl. fault cases; a real bike still to come |
-| **4b. Configuration** | ECM / BCM option bits (EITMS, ACR, fans, cruise...) with backup and verify, idle-speed adjustment | Simulator |
+| **4b. Configuration** - done (simulator) | ECM option bits (EITMS, ACR, fans, cruise...) with backup, verify and restore; idle-speed adjustment; BCM, instrument-cluster and radio options; cruise / push-to-talk side | Simulator incl. verification failures; a real bike still to come |
 | **5. Security** | BCM PIN read; **key fob programming** - e.g. adding a spare fob or replacing a lost one on a used bike. Before any PIN or fob function the app shows a disclaimer that must be accepted: *"Only use this on a motorcycle you legally own or have the owner's direct consent to work on. By clicking Accept you take full legal responsibility for its use."* | Simulator; a real bike before relying on it |
 | **6. Live bike data** | Raw broadcast-frame viewer and logger, RealDash bridge (see `docs/research/live-bike-data.md`) | CANable on a bike |
 | **7. J1850 (older bikes)** | Via an STN adapter if it supports J1850 VPW (see `docs/research/j1850-older-bikes.md`) | Older bike |

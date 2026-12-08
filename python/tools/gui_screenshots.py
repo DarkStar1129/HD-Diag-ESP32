@@ -126,6 +126,14 @@ def main() -> int:
     special.speedo_shown.setValue(105)
     special.speedo_gps.setValue(100)
     shot("Special Functions", "08-special-functions")
+    special.cfg_read_btn.click()
+    wait(10, lambda: not win.busy and "abled" in special.cfg_rows["side_stand_switch"][1].text())
+    special.cfg_rows["side_stand_switch"][2].setCurrentIndex(1)
+    special.cfg_rows["side_stand_switch"][3].click()
+    wait(10, lambda: not win.busy and "verified" in special.ecm_status.text())
+    special.scroll.verticalScrollBar().setValue(special.cfg_card.y() - 330)
+    shot("Special Functions", "08b-engine-configuration")
+    special.scroll.verticalScrollBar().setValue(0)
 
     # The guided front bleed, stopped at the pump step with the ABS pump mid-cycle (dialog drawn over the window).
     from PySide6.QtGui import QColor, QPainter
@@ -152,6 +160,16 @@ def main() -> int:
     print(out / "09-abs-bleed.png")
     dialog.reject()
     settle()
+
+    config = win.page_widgets["Configuration"]
+    win.show_page("Configuration")
+    config.module_combo.setCurrentIndex(config.module_combo.findData("SPEEDO"))
+    config.read_btn.click()
+    wait(10, lambda: not win.busy and "options read" in config.status.text())
+    config.rows["odometer_unit"].combo.setCurrentIndex(1)
+    config.rows["odometer_unit"].apply_btn.click()
+    wait(10, lambda: not win.busy and "set to" in config.status.text())
+    shot("Configuration", "09b-configuration")
 
     shot("Security & Key Fobs", "10-security-placeholder")
     shot("Settings", "11-settings")

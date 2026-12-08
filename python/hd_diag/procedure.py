@@ -363,7 +363,9 @@ class Procedure:
             self._say("27 01 seed=0 -> no unlock required (key not sent)")
             return
         key = None
-        if mode == "2":
+        if mode == "1":
+            key = security.bcm_key(seed)
+        elif mode == "2":
             key = security.spdo_key(seed)
         elif mode == "3":
             key = security.abs_key(seed)

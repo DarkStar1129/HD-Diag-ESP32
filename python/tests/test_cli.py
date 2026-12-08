@@ -16,7 +16,7 @@ def run(capsys, *argv):
 def test_scan_with_dtcs(capsys):
     code, out = run(capsys, "--adapter", "sim", "scan", "--dtc")
     assert code == 0
-    assert "Found 5 of 9 known modules" in out
+    assert "Found 8 of 9 known modules" in out
     assert "P0107-00" in out and "C1021-00" in out
 
 
