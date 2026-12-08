@@ -43,6 +43,20 @@ class SimBus:
         self.modules.append(sim)
         return sim
 
+    def start_broadcast(self, source, tick: float = 0.01) -> None:
+        """Send `source.due(now)` frames (the bike's own broadcast data) from a background thread."""
+        def run():
+            while not self._stop.is_set():
+                for can_id, data in source.due(time.monotonic()):
+                    try:
+                        self._bus.send(can.Message(arbitration_id=can_id, data=data, is_extended_id=False))
+                    except can.CanError:
+                        pass
+                self._stop.wait(tick)
+        thread = threading.Thread(target=run, daemon=True, name="sim-broadcast")
+        thread.start()
+        self._threads.append(thread)
+
     def _serve(self, sim: SimModule, stack: isotp.NotifierBasedCanStack) -> None:
         while not self._stop.is_set():
             request = stack.recv(block=True, timeout=0.05)
