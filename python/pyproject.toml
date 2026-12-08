@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hd-diag"
-version = "0.7.0"
+version = "0.8.0"
 description = "HD-Diag-ESP32 for a laptop: Harley-Davidson UDS-over-CAN diagnostics in Python"
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -30,7 +30,8 @@ hd-diag-gui = "hd_diag.gui:main"
 include = ["hd_diag*"]
 
 [tool.setuptools.package-data]
-"hd_diag.data" = ["*.json", "*.bin"]
+"hd_diag.data" = ["*.json", "*.bin", "web/*"]
+"hd_diag.web" = ["*.js"]
 "hd_diag.gui" = ["assets/*.svg"]
 
 [tool.pytest.ini_options]

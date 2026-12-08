@@ -21,6 +21,8 @@ Reads:  src/core/config.h              -> modules.json  (module CAN IDs, UDS ser
                                             big-endian 16-bit words in firmware order)
         src/modules/{bcm,spdo,rad}/*_special_data.h -> config.json (configuration options per module)
         src/modules/bcm/bcm_algo_data.h  -> bcm_seedkey.bin (BCM seed->key table, flat, big-endian words)
+        web_src/                         -> web/index.html, web/style.css, web/main.js (the ESP32 web UI, served
+                                            by `hd-diag web`; assembled exactly as build_web_ui.py does)
 """
 from __future__ import annotations
 
@@ -37,6 +39,7 @@ ECU_INFO_H = REPO / "src" / "diagnostics" / "ecu_info_data.h"
 VIN_DATA_H = REPO / "src" / "diagnostics" / "vin_data.h"
 LIVE_JS = REPO / "web_src" / "js" / "04-live-inputs.js"
 OUT_DIR = REPO / "python" / "hd_diag" / "data"
+WEB_SRC = REPO / "web_src"
 
 # "Engine Control Module" style names for the module list (the firmware comments carry them).
 _DEFINE = re.compile(r"^#define\s+(\w+)\s+(0x[0-9A-Fa-f]+)\s*(?://\s*(.*))?$", re.M)
@@ -548,6 +551,21 @@ def parse_seedkey_table(text: str, name: str) -> bytes:
     return b"".join(w.to_bytes(2, "big") for w in words)
 
 
+def web_assets(web_src: Path, config_text: str) -> dict[str, bytes]:
+    """The firmware web UI as build_web_ui.py assembles it: web_src/js/*.js joined in name order into main.js, and
+    @@FW_VERSION@@ / @@FW_BUILD@@ replaced from config.h. Comments are kept (the laptop has no flash to save)."""
+    version = re.search(r'^\s*#define\s+FIRMWARE_VERSION_STR\s+"([^"]*)"', config_text, re.M).group(1)
+    build = re.search(r'^\s*#define\s+FIRMWARE_BUILD_NUM_STR\s+"([^"]*)"', config_text, re.M).group(1)
+
+    def fill(text: str) -> bytes:
+        return text.replace("@@FW_VERSION@@", version).replace("@@FW_BUILD@@", build).encode("utf-8")
+
+    js = "".join(part.read_text(encoding="utf-8") for part in sorted((web_src / "js").glob("*.js")))
+    return {"web/index.html": fill((web_src / "index.html").read_text(encoding="utf-8")),
+            "web/style.css": fill((web_src / "style.css").read_text(encoding="utf-8")),
+            "web/main.js": fill(js)}
+
+
 def render(data: dict) -> str:
     if data.get("_compact"):
         return _compact({k: v for k, v in data.items() if k != "_compact"}) + "\n"
@@ -582,6 +600,7 @@ def main() -> int:
         (algo / "ecm_algo_data.h").read_text(encoding="utf-8"), "ECM_SEEDKEY_TABLE")
     outputs["bcm_seedkey.bin"] = parse_seedkey_table(
         (REPO / "src" / "modules" / "bcm" / "bcm_algo_data.h").read_text(encoding="utf-8"), "BCM_SEEDKEY_TABLE")
+    outputs.update(web_assets(WEB_SRC, CONFIG_H.read_text(encoding="utf-8")))
     stale = []
     for filename, data in outputs.items():
         path = OUT_DIR / filename
@@ -592,6 +611,7 @@ def main() -> int:
         if args.check:
             stale.append(filename)
         else:
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
             print(f"gen_tables: wrote {path.relative_to(REPO)}")
     if stale:
