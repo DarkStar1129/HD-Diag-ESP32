@@ -117,6 +117,8 @@ ABS_PUMP_DID = 0xFB02
 
 
 def _abs_needs_security(request: bytes) -> bool:
+    if request[:3] == b"\x2E\xF1\xEF":                                   # VIN (identity) write
+        return True
     return request[:3] == b"\x2F\xFB\x02" and len(request) > 3 and request[3] != 0x00
 
 
@@ -150,7 +152,7 @@ def SimAbs(ride: RideModel | None = None) -> SimModule:  # noqa: N802
         dtcs=[StoredDtc(0x50, 0x21, 0x00, 0x08)],     # C1021-00 confirmed
         key_for_seed=security.abs_key,
         needs_security=_abs_needs_security,
-        writable_dids={0x0151},
+        writable_dids={0x0151, 0xF1EF},
     )
     ride.abs_pump = _abs_pump(abs_)
     return abs_
@@ -166,6 +168,17 @@ _SPEEDO_CONFIG = {
     0x0157: bytes([0x00, 0x00, 0x02, 0x00, 0x00, 0x00]),                # ABS telltale on, no parking brake
     0x0158: bytes([0x01, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),   # mile
     0x0165: bytes([0x01, 0x00]),                                         # TPMS display on
+}
+# Theft-protection data (made up): anti-theft PIN, two key-fob serials, programming flag, status, TPMS.
+_BCM_SECURITY = {
+    0x0141: bytes([0x01, 0x02, 0x03, 0x04, 0x05, 0x00]),                 # PIN "12345"
+    0x0170: bytes.fromhex("0102030405060708090A0B0C"),                   # key fob 1 serial
+    0x0173: bytes(12),                                                   # key fob 2 serial (empty slot)
+    0x0178: bytes([0x00]),                                               # fob programming flag
+    0x0203: bytes([0x00, 0x00]),                                         # keyless / fob status
+    0x013C: bytes([0x03]),                                               # TPMS status byte
+    0x0189: bytes.fromhex("11223344"),                                   # front TPMS sensor ID
+    0x018A: bytes.fromhex("55667788"),                                   # rear TPMS sensor ID
 }
 _RADIO_CONFIG = {
     0xF1E8: bytes([0x00, 0x8A, 0x00, 0x01, 0x01, 0x00]),                 # 4 speakers; nav, CB, TPMS; DAB; wired mic
@@ -184,12 +197,12 @@ def SimBcm(ride: RideModel | None = None) -> SimModule:  # noqa: N802
             0xF1F9: b"SIM-BCM-SUPPLIER",
             0x1001: bytes([0x05, 0x00, 0x04, 0x00, 0x10, 0x20, 0x40, 0x00]),
             0xF191: b"SIM-BCM-HW-01",
-            **_BCM_CONFIG,
+            **_BCM_CONFIG, **_BCM_SECURITY,
         },
         dynamic_dids=_live(ride, "BCM", SIM_BCM_PART_NUMBER, encode_bcm),
         key_for_seed=security.bcm_key,
         needs_security=_writes_need_security,
-        writable_dids=set(_BCM_CONFIG),
+        writable_dids=set(_BCM_CONFIG) | set(_BCM_SECURITY),
     )
 
 
@@ -211,7 +224,7 @@ def SimSpeedo(ride: RideModel | None = None) -> SimModule:  # noqa: N802
                            lambda values, layout: encode_gen(values, "SPEEDO", layout)),
         key_for_seed=security.spdo_key,
         needs_security=lambda request: _speedo_needs_security(request) or _writes_need_security(request),
-        writable_dids=set(_SPEEDO_CONFIG),
+        writable_dids=set(_SPEEDO_CONFIG) | {0xF190},
     )
 
 
@@ -229,11 +242,12 @@ def SimRadio() -> SimModule:  # noqa: N802
     DID 0xFDBD (the radio has no algorithm)."""
     return SimModule(
         module=module("RADIO"),
-        dids={0xF1EA: SIM_RADIO_PART_NUMBER, 0xF1ED: b"SIM-RAD-CAL-01", 0xFDBD: SIM_RADIO_FDBD, **_RADIO_CONFIG},
+        dids={0xF1EA: SIM_RADIO_PART_NUMBER, 0xF1ED: b"SIM-RAD-CAL-01", 0xFDBD: SIM_RADIO_FDBD,
+              0xF1EF: SIM_VIN, **_RADIO_CONFIG},
         key_for_seed=lambda seed: security.radio_key(seed, SIM_RADIO_FDBD)[0],
         seed_source=lambda: SIM_RADIO_FDBD[:2],
         needs_security=_writes_need_security,
-        writable_dids=set(_RADIO_CONFIG),
+        writable_dids=set(_RADIO_CONFIG) | {0xF1EF},
     )
 
 
