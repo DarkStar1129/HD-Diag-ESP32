@@ -36,7 +36,7 @@ def ride():
 
 @pytest.fixture
 def bike(channel, ride):
-    """The whole simulated bike: ECM, ABS, BCM, speedometer, security module."""
+    """The whole simulated bike: ECM, ABS, BCM, speedometer, security module, radio, hand controls."""
     with SimBus(interface="virtual", channel=channel) as sim:
         for module in default_bike(ride):
             sim.add(module)

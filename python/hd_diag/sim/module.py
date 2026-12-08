@@ -41,6 +41,7 @@ class SimModule:
     without a request the module falls back to the default session, drops security access and returns every
     output to normal - as a real module does when the tester disappears.
     `key_for_seed`: the module's seed -> key algorithm (None: security access not supported).
+    `seed_source`: where seeds come from (default: random two-byte seeds).
     `needs_security(request)`: True if the request is refused with NRC 0x33 until security access is granted.
     `writable_dids`: DIDs that 0x2E may change (each write needs security access if `needs_security` says so).
     `io_active` maps an output DID to the last 0x2F request that took control of it (control parameter != 0);
@@ -56,6 +57,7 @@ class SimModule:
     session: int = 0x01
     requests_seen: list[bytes] = field(default_factory=list)
     key_for_seed: Callable[[bytes], bytes] | None = None
+    seed_source: Callable[[], bytes] | None = None      # fixed seeds (the radio's comes from DID 0xFDBD)
     needs_security: Callable[[bytes], bool] = lambda request: False
     writable_dids: set[int] = field(default_factory=set)
     io_active: dict[int, bytes] = field(default_factory=dict)
@@ -160,7 +162,8 @@ class SimModule:
                 return [nrc(0x27, 0x13)]
             if self.unlocked:
                 return [b"\x67\x01\x00\x00"]               # already unlocked: zero seed
-            self._pending_seed = bytes(self._rng.randrange(1, 256) for _ in range(2))
+            self._pending_seed = (self.seed_source() if self.seed_source is not None
+                                  else bytes(self._rng.randrange(1, 256) for _ in range(2)))
             return [b"\x67\x01" + self._pending_seed]
         if req[1] == 0x02:
             if self._pending_seed is None:

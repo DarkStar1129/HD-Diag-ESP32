@@ -28,6 +28,15 @@ SIM_BCM_PART_NUMBER = b"41000674"        # BCM rule "41000674" -> item set 1
 SIM_SPEEDO_CALIBRATION = b"70901105"     # SPEEDO rule "70901105" -> item set 1 (odometer items)
 SIM_ODOMETER_M = 12_345_678              # 12,345.678 km
 SIM_SPEEDO_CAL = 1840                    # ECM speedometer calibration value (DID 0x0100), made up
+SIM_IDLE_BYTE = 0x06                     # ECM idle speed (DID 0x0101): 6 * 8 + 1000 = 1048 rpm
+SIM_RADIO_PART_NUMBER = b"76000780"      # radio rule "76000780" -> Boom!Box GTS option set
+SIM_LHC_PART_NUMBER = b"71500427"        # hand control schemes: LHC selector in byte 0 (0 / 1),
+SIM_RHC_PART_NUMBER = b"71500129"        # RHC selector in byte 5 (0x4A left / 0x49 right)
+SIM_RADIO_FDBD = bytes.fromhex("5A3C9E210000")   # made up: seed 5A3C -> key 9E21
+
+
+def _writes_need_security(request: bytes) -> bool:
+    return request[:1] == b"\x2E"
 
 # Output tests: the simulated ECM wants security access for these requests (NRC 0x33 until unlocked), so the
 # app's unlock-and-retry path is exercised; the purge / idle-speed tests work without it, as their database entry
@@ -76,6 +85,7 @@ def SimEcm(ride: RideModel | None = None) -> SimModule:  # noqa: N802 - reads li
             0xF1EC: b"SIM-ECM-ASSY-01",
             0xF1F4: bytes([0x01, 0x45, 0x00, 0x00]),                     # security key flag (byte 1)
             0x0100: SIM_SPEEDO_CAL.to_bytes(2, "big"),                   # speedometer calibration
+            0x0101: bytes([SIM_IDLE_BYTE]),                              # idle speed
             0xF1E7: bytes([0x00]),                                       # not race tuned
             0xF1E8: bytes([0x10, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00]),  # EITMS bit set
             0x1001: bytes([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08]),
@@ -94,7 +104,7 @@ def SimEcm(ride: RideModel | None = None) -> SimModule:  # noqa: N802 - reads li
             StoredDtc(0xA2, 0x06, 0x00, 0x04),   # B2206-00 pending only (hidden by the default mask 0x09)
         ],
         needs_security=_ecm_needs_security,
-        writable_dids={0x0100, 0xF1E8},
+        writable_dids={0x0100, 0x0101, 0xF1E8},
     )
     ecm.key_for_seed = _ecm_key_for(ecm.dids)
     return ecm
@@ -146,6 +156,24 @@ def SimAbs(ride: RideModel | None = None) -> SimModule:  # noqa: N802
     return abs_
 
 
+# Configuration options (made-up values): one byte per BCM option DID, the speedometer's blocks, the radio's.
+_BCM_CONFIG = {
+    0x0131: b"\x00", 0x0133: b"\x01", 0x0135: b"\x00", 0x0137: b"\x00", 0x0138: b"\x00", 0x0139: b"\x30",
+    0x013A: b"\x00", 0x013B: b"\x02", 0x013D: b"\x00", 0x0180: b"\x11", 0x0181: b"\x01", 0x0182: b"\x00",
+    0x0185: b"\x01", 0x0188: b"\x01",
+}
+_SPEEDO_CONFIG = {
+    0x0157: bytes([0x00, 0x00, 0x02, 0x00, 0x00, 0x00]),                # ABS telltale on, no parking brake
+    0x0158: bytes([0x01, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),   # mile
+    0x0165: bytes([0x01, 0x00]),                                         # TPMS display on
+}
+_RADIO_CONFIG = {
+    0xF1E8: bytes([0x00, 0x8A, 0x00, 0x01, 0x01, 0x00]),                 # 4 speakers; nav, CB, TPMS; DAB; wired mic
+    0x0100: b"\x01", 0x0101: b"\x01", 0x0102: b"\x01", 0x0103: b"\x00", 0x0104: b"\x00", 0x0105: b"\x00",
+    0x0109: b"\x01", 0x010A: b"\x00", 0x010B: b"\x02", 0x010C: b"\x01",
+}
+
+
 def SimBcm(ride: RideModel | None = None) -> SimModule:  # noqa: N802
     """Body Control Module (0x7E2). Identified by part number; no stored DTCs."""
     return SimModule(
@@ -156,8 +184,12 @@ def SimBcm(ride: RideModel | None = None) -> SimModule:  # noqa: N802
             0xF1F9: b"SIM-BCM-SUPPLIER",
             0x1001: bytes([0x05, 0x00, 0x04, 0x00, 0x10, 0x20, 0x40, 0x00]),
             0xF191: b"SIM-BCM-HW-01",
+            **_BCM_CONFIG,
         },
         dynamic_dids=_live(ride, "BCM", SIM_BCM_PART_NUMBER, encode_bcm),
+        key_for_seed=security.bcm_key,
+        needs_security=_writes_need_security,
+        writable_dids=set(_BCM_CONFIG),
     )
 
 
@@ -173,11 +205,13 @@ def SimSpeedo(ride: RideModel | None = None) -> SimModule:  # noqa: N802
             0xF190: SIM_VIN,
             0x0206: odometer + odometer,       # accumulated and displayed odometer, metres -> km with scale 0.001
             0x1001: bytes(8),
+            **_SPEEDO_CONFIG,
         },
         dynamic_dids=_live(ride, "SPEEDO", SIM_SPEEDO_CALIBRATION,
                            lambda values, layout: encode_gen(values, "SPEEDO", layout)),
         key_for_seed=security.spdo_key,
-        needs_security=_speedo_needs_security,
+        needs_security=lambda request: _speedo_needs_security(request) or _writes_need_security(request),
+        writable_dids=set(_SPEEDO_CONFIG),
     )
 
 
@@ -190,8 +224,36 @@ def SimScm(ride: RideModel | None = None) -> SimModule:  # noqa: N802
     )
 
 
+def SimRadio() -> SimModule:  # noqa: N802
+    """Radio (0x7F1), a Boom!Box GTS by part number. Writes need security access; the seed and key come from
+    DID 0xFDBD (the radio has no algorithm)."""
+    return SimModule(
+        module=module("RADIO"),
+        dids={0xF1EA: SIM_RADIO_PART_NUMBER, 0xF1ED: b"SIM-RAD-CAL-01", 0xFDBD: SIM_RADIO_FDBD, **_RADIO_CONFIG},
+        key_for_seed=lambda seed: security.radio_key(seed, SIM_RADIO_FDBD)[0],
+        seed_source=lambda: SIM_RADIO_FDBD[:2],
+        needs_security=_writes_need_security,
+        writable_dids=set(_RADIO_CONFIG),
+    )
+
+
+def SimHandControl(name: str) -> SimModule:  # noqa: N802
+    """Left / right hand control (0x7E3 / 0x7E5). The F1E8 block holds the cruise / push-to-talk side; both
+    start as cruise on the left grip. Writes need security access (key = seed XOR FFFF)."""
+    part, block = ((SIM_LHC_PART_NUMBER, bytes(8)) if name == "LHC"
+                   else (SIM_RHC_PART_NUMBER, bytes([0, 0, 0, 0, 0, 0x4A, 0, 0])))
+    return SimModule(
+        module=module(name),
+        dids={0xF1EA: part, 0xF1E8: block},
+        key_for_seed=security.hc_key,
+        needs_security=_writes_need_security,
+        writable_dids={0xF1E8},
+    )
+
+
 def default_bike(ride: RideModel | None = None) -> list[SimModule]:
-    """A simulated bike: ECM, ABS, BCM, speedometer and security module (no radio, hand controls or EHCU),
-    all reporting live data from the same simulated ride."""
+    """A simulated bike: ECM, ABS, BCM, speedometer and security module, all reporting live data from the same
+    simulated ride, plus the radio and both hand controls (configuration options only; no EHCU)."""
     ride = ride or RideModel()
-    return [SimEcm(ride), SimAbs(ride), SimBcm(ride), SimSpeedo(ride), SimScm(ride)]
+    return [SimEcm(ride), SimAbs(ride), SimBcm(ride), SimSpeedo(ride), SimScm(ride), SimRadio(),
+            SimHandControl("LHC"), SimHandControl("RHC")]

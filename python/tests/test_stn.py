@@ -56,12 +56,12 @@ def test_header_and_filter_set_once_per_module(stn):
 def test_missing_module(stn):
     _, _, client = stn
     with pytest.raises(NoResponse):
-        client.read_did(tables.module("RADIO"), 0xF1EA)
+        client.read_did(tables.module("EHCU"), 0xF1EA)
 
 
 def test_scan_and_ecu_info_over_stn(stn):
     _, _, client = stn
-    assert [r.module.name for r in scan(client) if r.present] == ["ECM", "ABS", "BCM", "SCM", "SPEEDO"]
+    assert [r.module.name for r in scan(client) if r.present] == ["ECM", "ABS", "BCM", "SCM", "LHC", "RHC", "RADIO", "SPEEDO"]
     info = read_ecu_info(client, tables.module("SPEEDO"))
     assert {v.label: v.value for v in info.items}["Odometer(km)"] == "12345.7"
 

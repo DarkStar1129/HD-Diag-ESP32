@@ -61,7 +61,7 @@ def test_connect_scan_info_and_codes(win, monkeypatch):
     modules.run_scan()
     settle(win)
     rows = table_text(modules.table)
-    assert [r[0] for r in rows if r[3] == "Answers"] == ["ECM", "ABS", "BCM", "SCM", "SPEEDO"]
+    assert [r[0] for r in rows if r[3] == "Answers"] == ["ECM", "ABS", "BCM", "SCM", "LHC", "RHC", "RADIO", "SPEEDO"]
     assert rows[0][4] == "2: P0107-00, U0100-01"
 
     win.show_ecu_info("SPEEDO")                     # what a double-click in the module table does
@@ -281,8 +281,8 @@ def test_special_functions_page(win, monkeypatch):
     wait_for(win, lambda: dialog.prompt is not None and dialog.prompt.gate == "pumpwait")
     assert not dialog.button_widgets["continue"].isEnabled()
     dialog.pump_btn.setChecked(True)
-    wait_for(win, lambda: dialog.button_widgets["continue"].isEnabled())
-    assert "Pumping OK" in dialog.telem.text() and "3 of 3" in dialog.telem.text()
+    wait_for(win, lambda: dialog.button_widgets["continue"].isEnabled() and "Pumping OK" in dialog.telem.text())
+    assert "3 of 3" in dialog.telem.text()
     dialog.pump_btn.setChecked(False)
     dialog.button_widgets["continue"].click()
     wait_for(win, lambda: dialog.prompt is not None and dialog.prompt.question and "pulsations" in dialog.prompt.text)

@@ -10,7 +10,7 @@ from hd_diag.sim.presets import SIM_VIN
 def test_scan_finds_the_simulated_modules(bike_client):
     results = scan(bike_client, timeout=0.2)
     present = [r.module.name for r in results if r.present]
-    assert present == ["ECM", "ABS", "BCM", "SCM", "SPEEDO"]           # firmware order; LHC/RHC/EHCU/RADIO absent
+    assert present == ["ECM", "ABS", "BCM", "SCM", "LHC", "RHC", "RADIO", "SPEEDO"]   # firmware order; EHCU absent
 
 
 def test_scan_with_dtcs(bike_client):
@@ -18,7 +18,7 @@ def test_scan_with_dtcs(bike_client):
     assert [d.code for d in results["ECM"].dtcs] == ["P0107-00", "U0100-01"]
     assert [d.code for d in results["ABS"].dtcs] == ["C1021-00"]
     assert results["BCM"].dtcs == []
-    assert results["RADIO"].dtcs is None                                 # absent: not read
+    assert results["EHCU"].dtcs is None                                  # absent: not read
 
 
 def test_identification_uses_the_firmwares_did_order(bike_client, bike):
